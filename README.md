@@ -17,6 +17,7 @@ A calm, full-screen reader for your own book. Add it to your iPhone Home Screen 
 | `reader.js` | Page layout, page turns, keeping your place |
 | `book.js` | Turns pasted text into chapters and finds titles |
 | `look.js` | Themes, fonts, settings |
+| `install.js` | Spots the device, for the install steps |
 | `store.js` | Saving on the device |
 | `paste.js`, `files.js` | Paste and file reading, sharing code with Curly Quotes (built from `tools/`) |
 | `pdf/` | Mozilla’s PDF.js 4.10.38, used for PDF uploads |

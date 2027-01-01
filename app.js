@@ -4,8 +4,9 @@ import { toBlocks, takeTitle, splitChapters, wordsIn, moveFlags } from './book.j
 import * as store from './store.js';
 import { THEMES, FONTS, DEFAULTS, PRESETS, tidySettings, applyTheme, themeColours, themeSlot, onSystemChange, tintEdges } from './look.js';
 import * as reader from './reader.js';
+import { howToInstall, watchInstall, install } from './install.js';
 
-export const VERSION = '1.3.1';
+export const VERSION = '1.4.0';
 const WPM = 240;
 const $ = (id) => document.getElementById(id);
 const sheet = $('sheet'), ask = $('ask'), toastEl = $('toast');
@@ -97,6 +98,28 @@ function statusOf(b) {
   const p = progress(b), cur = b.chapters.find((c) => c.id === b.place?.ch);
   return !b.chapters.length ? 'Empty' : p >= 1 ? 'Finished' : cur && b.readAt ? nameOf(b, cur) : 'Not started';
 }
+let hideInstall = true; // until the saved choice has been read
+/** Steps for adding the app to this device, standing on a shelf. Null once it's installed or turned down. */
+function installCard() {
+  const kind = howToInstall();
+  if (kind === 'none' || hideInstall) return null;
+  const phone = kind === 'ios' || kind === 'android-menu' || /Android/.test(navigator.userAgent);
+  const step = (...x) => h('li', {}, ...x), b = (t) => h('b', {}, t);
+  const steps = {
+    ios: [step('Tap ', b('Share'), ', the square with an arrow. If you can’t see it, open your browser’s menu first.'), step('Scroll down and tap ', b('Add to Home Screen'), '.'), step('Tap ', b('Add'), ', then open Poss Reader from its new icon.')],
+    'android-menu': [step('Open your browser’s menu, usually three dots or lines.'), step('Tap ', b('Add to Home screen'), ' or ', b('Install app'), '.')],
+    'mac-safari': [step('In the menu bar, choose ', b('File'), ', then ', b('Add to Dock'), '.'), step('Click ', b('Add'), ', then open Poss Reader from the Dock.')],
+  }[kind];
+  // Apple gives an installed web app its own storage. Elsewhere it shares the browser's.
+  const apart = kind === 'ios' || kind === 'mac-safari';
+  const why = !apart ? 'It opens full screen like any other app, and works with no signal.'
+    : books.length ? 'The app keeps its own shelf, so your books here won’t move by themselves. Back up in Settings first, then restore the backup in the app.'
+      : 'Do this before adding a book. The app opens full screen and keeps its own shelf, separate from this one.';
+  const no = async () => { hideInstall = true; store.setKV('noinstall', 1).catch(() => {}); drawShelf(); };
+  return h('div', { class: 'card' }, h('h2', {}, phone ? 'Add Poss Reader to your Home Screen' : 'Install Poss Reader on your computer'), h('p', {}, why),
+    steps ? h('ol', {}, steps) : h('button', { class: 'btn', onclick: async () => { await install().catch(() => {}); drawShelf(); } }, 'Install'),
+    h('button', { class: 'btn soft', onclick: no }, steps ? 'Carry on in the browser' : 'Not now'));
+}
 /** A bookcase that fills the screen: books on the top shelves, bare shelves below. */
 function drawShelf() {
   const W = document.documentElement.clientWidth;
@@ -115,12 +138,14 @@ function drawShelf() {
   const tier = (stand, labels, h0) => {
     const plank = h('div', { class: 'plank' });
     if (labels.length) { const l = h('div', { class: 'labels' }, labels); Object.assign(l.style, grid); plank.append(l); }
-    stand.style.height = `${h0}px`;
+    stand.style[labels.length || stand.classList.contains('bare') || !stand.querySelector('.card') ? 'height' : 'minHeight'] = `${h0}px`;
     tiers.push(h('div', { class: 'tier' }, stand, plank));
   };
-  if (!n) {
+  const card = installCard();
+  if (!n && card) tier(h('div', { class: 'stand' }, card), [], 290);
+  else if (!n) {
     const s = h('div', { class: 'stand' }, h('div', { class: 'card' }, h('h2', {}, 'Your shelf is ready'),
-      h('p', {}, 'Add your book, then paste in its chapters from Google Docs. Everything stays on this device.'),
+      h('p', {}, 'Add your book, then upload its chapters or paste them in. Everything stays on this device.'),
       h('button', { class: 'btn', onclick: () => editBook() }, 'Add a book')));
     tier(s, [], 290);
   } else {
@@ -139,14 +164,15 @@ function drawShelf() {
       }), bookH + 30);
     }
   }
+  if (n && card) tier(h('div', { class: 'stand' }, card), [], bookH + 30);
+  const box = $('books');
+  box.style.height = '';
+  box.replaceChildren(...tiers);
   // Bare shelves down to the bottom of the screen. The last one may run off the edge, like a real bookcase.
   const each = bookH + 30 + 62, top = document.querySelector('.crown').offsetHeight;
-  const used = n ? tiers.length * each : 352;
-  const room = H - top - used;
+  const room = H - top - box.offsetHeight, filled = tiers.length;
   for (let y = 0; y < room; y += each) tier(h('div', { class: 'stand bare' }), [], bookH + 30);
-  const box = $('books');
-  box.style.height = room > 0 ? `${H - top}px` : '';
-  box.replaceChildren(...tiers);
+  if (room > 0) { box.style.height = `${H - top}px`; box.append(...tiers.slice(filled)); }
 }
 
 // ---------- book details ----------
@@ -209,7 +235,7 @@ function editBook(b) {
 function bookSheet(b) {
   const n = b.chapters.length;
   openSheet('tall', b.title, [
-    h('p', { class: 'note' }, n ? `${n} ${n === 1 ? 'chapter' : 'chapters'}, ${words(total(b))}. About ${num(Math.max(1, Math.round(total(b) / 275)))} pages as a paperback. Tap a chapter to rename, move, replace or remove it.` : 'No chapters yet. Copy a chapter in Google Docs, then add it here.'),
+    h('p', { class: 'note' }, n ? `${n} ${n === 1 ? 'chapter' : 'chapters'}, ${words(total(b))}. About ${num(Math.max(1, Math.round(total(b) / 275)))} pages as a paperback. Tap a chapter to rename, move, replace or remove it.` : 'No chapters yet. Upload a file or paste in some text to begin.'),
     h('ul', { class: 'list' }, b.chapters.map((c) => h('li', {}, h('button', { class: 'go', onclick: () => chapterSheet(b, c) }, h('b', {}, nameOf(b, c)), h('small', {}, [c.title && c.subtitle, words(c.words)].filter(Boolean).join(', ')))))),
     h('button', { class: 'btn', onclick: () => pasteSheet(b) }, 'Add a chapter'),
     b.flags?.length ? h('button', { class: 'btn soft', onclick: () => marksSheet(b, () => bookSheet(b)) }, `Marked words (${b.flags.length})`) : null,
@@ -618,6 +644,7 @@ function backupPart() {
     h('p', { class: 'note' }, `Your books are stored only on this device. Deleting the app deletes them, so keep a backup in Files. ${when}`),
     books.length ? h('button', { class: 'btn', onclick: backup }, 'Back up') : null,
     h('button', { class: 'btn soft', onclick: () => file.click() }, 'Restore a backup'), file,
+    howToInstall() !== 'none' && hideInstall ? h('button', { class: 'btn soft', onclick: () => { hideInstall = false; store.setKV('noinstall', 0).catch(() => {}); sheet.close(); } }, 'How to install the app') : null,
     h('p', { class: 'note' }, `Poss Reader ${VERSION}. Nothing you add is sent anywhere.`));
 }
 let ready = null;
@@ -720,11 +747,14 @@ addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if 
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (book) savePlace(); } else keepAwake(); });
 addEventListener('pagehide', () => { if (book) savePlace(); });
 onSystemChange(() => applyTheme(S));
+let started = false;
+watchInstall(() => { if (started && !$('shelf').hidden) drawShelf(); });
 
 (async () => {
   applyTheme(S);
   try {
-    const [b, s, p, l] = await Promise.all([store.allBooks(), store.getKV('settings'), store.getKV('presets'), store.getKV('backup')]);
+    const [b, s, p, l, no] = await Promise.all([store.allBooks(), store.getKV('settings'), store.getKV('presets'), store.getKV('backup'), store.getKV('noinstall')]);
+    hideInstall = !!no;
     books = b; S = tidySettings(s); presets = p || []; lastBackup = l || 0;
   } catch (e) {
     console.error(e);
@@ -732,6 +762,7 @@ onSystemChange(() => applyTheme(S));
     return;
   }
   applyTheme(S);
+  started = true;
   drawShelf();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
