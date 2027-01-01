@@ -5,7 +5,7 @@ import * as store from './store.js';
 import { THEMES, FONTS, DEFAULTS, PRESETS, tidySettings, applyTheme, themeColours, themeSlot, onSystemChange, tintEdges } from './look.js';
 import * as reader from './reader.js';
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 const WPM = 240;
 const $ = (id) => document.getElementById(id);
 const sheet = $('sheet'), ask = $('ask'), toastEl = $('toast');
@@ -139,8 +139,8 @@ function drawShelf() {
     }
   }
   // Bare shelves down to the bottom of the screen. The last one may run off the edge, like a real bookcase.
-  const each = bookH + 30 + 56, top = document.querySelector('.crown').offsetHeight;
-  const used = n ? tiers.length * each : 346;
+  const each = bookH + 30 + 62, top = document.querySelector('.crown').offsetHeight;
+  const used = n ? tiers.length * each : 352;
   const room = H - top - used;
   for (let y = 0; y < room; y += each) tier(h('div', { class: 'stand bare' }), [], bookH + 30);
   const box = $('books');
@@ -250,6 +250,23 @@ function chapterSheet(b, c) {
 function pasteSheet(b, c) {
   const status = h('p', { class: 'note', 'aria-live': 'polite' });
   let busy = false;
+  const upload = async (f) => {
+    if (busy || !f) return;
+    busy = true; status.className = 'note'; status.textContent = `Opening ${f.name}…`;
+    try {
+      const { openFile, FileError } = await import('./files.js');
+      try {
+        const got = await openFile(f, (x) => { status.textContent = `Opening ${f.name}… ${Math.round(x * 100)}%`; });
+        if (!wordsIn(got.blocks)) status.textContent = 'No words were found in that file.';
+        else if (box.isConnected) checkSheet(b, c, got.blocks, { sourceApp: got.kind, notes: [], warn: got.notes, parts: got.parts });
+      } catch (e) {
+        if (!(e instanceof FileError)) { console.error(e); throw e; }
+        status.textContent = e.message; status.className = 'note bad';
+      }
+    } catch { status.textContent = 'That file couldn’t be opened. Try again, or copy and paste the text instead.'; status.className = 'note bad'; }
+    busy = false;
+  };
+  const picker = h('input', { type: 'file', hidden: true, accept: '.docx,.epub,.pdf,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip,application/pdf,text/plain', onchange: () => { const f = picker.files[0]; picker.value = ''; upload(f); } });
   const take = async (content) => {
     if (busy) return;
     if (!content || (!content.html.trim() && !content.text.trim())) { status.textContent = 'Nothing came through. Copy the chapter in Google Docs, then try again.'; return; }
@@ -265,14 +282,18 @@ function pasteSheet(b, c) {
   const box = h('div', { class: 'paste', contenteditable: 'true', role: 'textbox', 'aria-label': 'Paste your chapter here', spellcheck: 'false',
     onpaste: (e) => { e.preventDefault(); take(fromPasteEvent(e)); },
     onbeforeinput: (e) => { if (e.inputType !== 'insertFromPaste') e.preventDefault(); }, ondrop: (e) => e.preventDefault() });
-  const button = navigator.clipboard?.read && h('button', { class: 'btn', onclick: async () => {
+  const button = navigator.clipboard?.read && h('button', { class: 'btn soft', onclick: async () => {
     let content;
     try { content = await fromClipboardButton(); } catch { status.textContent = 'Pasting wasn’t allowed. Tap Paste chapter again, then tap the small Paste bubble. Or use the box.'; return; }
     take(content);
   } }, 'Paste chapter');
   openSheet('tall', c ? `Replace ${nameOf(b, c)}` : 'Add a chapter', [
-    h('p', { class: 'note' }, 'In Google Docs, open the chapter, choose Select all, then Copy. Italics, bold, centring and scene breaks come with it.'),
-    button, box, status,
+    h('button', { class: 'btn', onclick: () => picker.click() }, 'Upload a file'), picker,
+    h('p', { class: 'note' }, c ? 'Word, EPUB, PDF or plain text.' : 'Word, EPUB, PDF or plain text. It can be one chapter or the whole book. Word and EPUB keep your formatting best.'),
+    status,
+    h('section', { class: 'sec' }, h('h3', {}, 'Or copy and paste'),
+      h('p', { class: 'note' }, 'In Google Docs, open the chapter, choose Select all, then Copy. Italics, bold, centring and scene breaks come with it.'),
+      button, box),
   ], 'Back', () => (c ? chapterSheet(b, c) : bookSheet(b)));
 }
 function peek(blocks) {
@@ -286,8 +307,8 @@ function peek(blocks) {
   return box;
 }
 function checkSheet(b, c, blocks, m) {
-  const parts = c ? [blocks] : splitChapters(blocks);
-  const warn = [];
+  const parts = c ? [takeTitle(blocks)] : m.parts || splitChapters(blocks).map(takeTitle);
+  const warn = [...(m.warn || [])];
   if (m.sourceApp === 'plain-text') warn.push('Only plain text arrived, so italics and other formatting are missing. Copy it again from Google Docs to keep them.');
   if (m.notes.some((n) => n.code === 'images')) warn.push('Pictures were left out.');
   const notes = warn.map((w) => h('p', { class: 'note bad' }, w));
@@ -322,11 +343,16 @@ function checkSheet(b, c, blocks, m) {
     ], 'Back', back);
   };
   const several = () => {
-    const items = parts.map((p) => ({ id: uid(), ...takeTitle(p) }));
+    const items = parts.map((p) => ({ id: uid(), on: true, ...p }));
+    const add = h('button', { class: 'btn', onclick: () => save(items.filter((x) => x.on)) });
+    const count = () => { const n = items.filter((x) => x.on).length; add.disabled = !n; add.textContent = n === 1 ? 'Add 1 chapter' : `Add ${n} chapters`; };
+    count();
     openSheet('tall', `${parts.length} chapters found`, [...notes,
-      h('ul', { class: 'list' }, items.map((x) => h('li', {}, h('div', { class: 'go' }, h('b', {}, x.title || 'Untitled'), h('small', {}, [x.subtitle, words(wordsIn(x.blocks))].filter(Boolean).join(', ')))))),
-      h('button', { class: 'btn', onclick: () => save(items) }, `Add ${parts.length} chapters`),
-      h('button', { class: 'btn soft', onclick: single }, 'Keep it as one chapter'),
+      h('p', { class: 'note' }, 'Untick anything you don’t want, such as a copyright page.'),
+      h('ul', { class: 'list picks' }, items.map((x) => h('li', {}, h('label', {},
+        h('input', { type: 'checkbox', checked: true, onchange: (e) => { x.on = e.target.checked; count(); } }),
+        h('span', {}, h('b', {}, x.title || 'Untitled'), h('small', {}, [x.subtitle, words(wordsIn(x.blocks))].filter(Boolean).join(', '))))))),
+      add, h('button', { class: 'btn soft', onclick: single }, 'Keep it as one chapter'),
     ], 'Back', back);
   };
   if (parts.length > 1) several(); else single();

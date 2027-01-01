@@ -2,7 +2,7 @@
 
 A calm, full-screen reader for your own book. Add it to your iPhone Home Screen from Safari: Share, then Add to Home Screen.
 
-- Paste chapters from Google Docs with italics, bold, centring and scene breaks kept.
+- Upload Word, EPUB, PDF or plain text files, or paste from Google Docs, with italics, bold, centring and scene breaks kept.
 - A full-page bookcase, chapter titles, themes, fonts and saved looks.
 - Book view: drop caps, small capitals and scene-break ornaments, like a paperback.
 - Press and hold a word to mark it, add a note, and work through the list later.
@@ -18,7 +18,8 @@ A calm, full-screen reader for your own book. Add it to your iPhone Home Screen 
 | `book.js` | Turns pasted text into chapters and finds titles |
 | `look.js` | Themes, fonts, settings |
 | `store.js` | Saving on the device |
-| `paste.js` | Paste engine shared with Curly Quotes (built file) |
+| `paste.js`, `files.js` | Paste and file reading, sharing code with Curly Quotes (built from `tools/`) |
+| `pdf/` | Mozilla’s PDF.js 4.10.38, used for PDF uploads |
 | `wood/` | The bookcase pictures, rendered in Blender by `tools/shelf.py` |
 | `sw.js` | Offline use. Change `VERSION` here, and in `app.js`, with every update |
 

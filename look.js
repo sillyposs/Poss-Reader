@@ -85,8 +85,12 @@ export function applyTheme(s) {
   set('--woodf', `brightness(${(isDark && wood !== 'painted' ? 0.86 : 1) * k}) sepia(${w * 0.35})`);
   set('--woodink', hex(shade(paleWood ? '#2a1a0c' : '#ecdcc2')));
   set('--engrave', paleWood ? '0 1px 0 rgb(255 255 255/.35)' : '0 -1px 0 rgb(0 0 0/.6),0 1px 2px rgb(0 0 0/.5)');
-  set('--tag', hex(shade(isDark ? '#cdbf9f' : '#f0e6cd'))); set('--tagink', hex(shade('#2f2114')));
-  set('--brass1', hex(shade('#d9b568'))); set('--brass2', hex(shade('#8d6526')));
+  // Labels are cut into the shelf in the wood's own colour. Only the progress bar stands out.
+  set('--plate', paleWood ? 'rgb(70 40 12/.13)' : 'rgb(10 5 2/.34)');
+  set('--plateline', paleWood ? 'rgb(70 40 12/.26)' : 'rgb(222 184 128/.17)');
+  set('--plateink', hex(shade(paleWood ? '#35210f' : '#d8c4a2')));
+  set('--track', paleWood ? 'rgb(60 32 8/.24)' : 'rgb(0 0 0/.55)');
+  set('--fill', hex(shade(paleWood ? '#6b3d14' : '#d9a95c')));
   document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
   page = hex(bg);
   tintEdges();
