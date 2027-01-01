@@ -24,6 +24,7 @@ export const DEFAULTS = {
   font: 'literata', size: 20, line: 1.6, margin: 28, spacing: 0,
   para: 'indent', justify: false, hyphens: false,
   mode: 'pages', turn: 'slide', footer: 'none', awake: true,
+  book: false, drop: true, caps: true, breaks: 'flourish', shelf: 'match',
 };
 export const PRESETS = [
   { name: 'Daytime', s: { ...DEFAULTS, auto: false, day: 'paper' } },
@@ -39,6 +40,8 @@ export function tidySettings(s) {
   if (!THEMES[out.day]) out.day = DEFAULTS.day;
   if (!THEMES[out.night]) out.night = DEFAULTS.night;
   if (!FONTS[out.font]) out.font = DEFAULTS.font;
+  if (!['written', 'stars', 'flourish', 'space'].includes(out.breaks)) out.breaks = DEFAULTS.breaks;
+  if (!['match', 'oak', 'walnut', 'painted'].includes(out.shelf)) out.shelf = DEFAULTS.shelf;
   for (const k of ['customBg', 'customInk']) if (!/^#[0-9a-f]{6}$/i.test(out[k])) out[k] = DEFAULTS[k];
   return out;
 }
@@ -69,6 +72,13 @@ export function applyTheme(s) {
   set('--raise', hex(isDark ? mix(bg, ink, 0.09) : mix(bg, [255 * k, 255 * k * (1 - w * 0.16), 255 * k * (1 - w * 0.48)], 0.45)));
   set('--line', hex(mix(bg, ink, 0.2)));
   set('--cover', `brightness(${(isDark ? 0.82 : 1) * k}) sepia(${w * 0.35})`);
+  set('--flag', hex(mix(bg, isDark ? acc : shade('#d9a036'), isDark ? 0.34 : 0.5)));
+  // The bookcase
+  const wood = { oak: '#c39f6e', walnut: '#4b3526', painted: hex(mix(rgb(t.bg), rgb(t.ink), isDark ? 0.1 : 0.06)) }[s.shelf === 'match' ? (isDark ? 'walnut' : 'oak') : s.shelf];
+  const w0 = shade(wood), paleWood = light(rgb(wood)) > 0.4, white = [255 * k, 255 * k, 255 * k];
+  set('--wood', hex(w0)); set('--woodhi', hex(mix(w0, white, paleWood ? 0.24 : 0.12)));
+  set('--woodlo', hex(mix(w0, [0, 0, 0], 0.26))); set('--woodback', hex(mix(w0, [0, 0, 0], paleWood ? 0.13 : 0.36)));
+  set('--woodink', hex(paleWood ? shade('#2c1d0e') : shade('#e6d3b6')));
   document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
   document.querySelector('meta[name=theme-color]').content = hex(bg);
 }

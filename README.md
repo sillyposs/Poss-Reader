@@ -3,7 +3,9 @@
 A calm, full-screen reader for your own book. Add it to your iPhone Home Screen from Safari: Share, then Add to Home Screen.
 
 - Paste chapters from Google Docs with italics, bold, centring and scene breaks kept.
-- A shelf with covers, chapter titles, themes, fonts and saved looks.
+- A full-page bookcase, chapter titles, themes, fonts and saved looks.
+- Book view: drop caps, small capitals and scene-break ornaments, like a paperback.
+- Press and hold a word to mark it, add a note, and work through the list later.
 - Works with no signal. Books are stored only on the device and are never uploaded, so make a backup from Settings.
 
 ## Files

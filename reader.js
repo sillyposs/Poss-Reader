@@ -1,6 +1,6 @@
 // The reading page: lays out one chapter as pages or as a scroll, and keeps
 // the reader's place by character, so changing the text size never loses it.
-import { isBreak, blanksAreSpacing } from './book.js';
+import { isBreak, blanksAreSpacing, around, textOf } from './book.js';
 import { FONTS } from './look.js';
 
 const $ = (id) => document.getElementById(id);
@@ -25,13 +25,39 @@ function addRuns(el, runs) {
   }
 }
 
+/** The opening words of a chapter, up to four or the first pause, for small capitals. */
+function openingLength(b) {
+  const m = /^(?:\S+\s+){0,3}\S+/.exec(textOf(b));
+  if (!m) return 0;
+  const stop = /[,.;:!?…—–](?=\s|$|[”’"])/.exec(m[0]);
+  return stop ? stop.index : m[0].length;
+}
+function addOpening(el, b) {
+  let left = openingLength(b);
+  const caps = document.createElement('span');
+  caps.className = 'caps';
+  const first = [], rest = [];
+  for (const [t, f] of b.r) {
+    if (left > 0) first.push([t.slice(0, left), f]);
+    if (t.length > left) rest.push([t.slice(Math.max(0, left)), f]);
+    left -= t.length;
+  }
+  addRuns(caps, first);
+  el.append(caps);
+  addRuns(el, rest);
+}
+
+let opener = null;
 function build(ch) {
   flow.replaceChildren();
   els = [];
+  opener = null;
+  flow.classList.toggle('bookish', S.book);
   if (ch.title || ch.subtitle) {
     const head = flow.appendChild(document.createElement('header'));
     if (ch.title) head.appendChild(document.createElement('h1')).textContent = ch.title;
     if (ch.subtitle) head.appendChild(document.createElement('p')).textContent = ch.subtitle;
+    if (S.book && S.breaks === 'flourish') head.appendChild(document.createElement('i')).className = 'orn';
   }
   const written = S.para === 'written';
   const dropBlanks = !written && blanksAreSpacing(blocks);
@@ -46,14 +72,23 @@ function build(ch) {
         const prev = second ? blocks[i - 2] : before;
         if ([prev, after].some((n) => n && n.t !== 'blank' && (isBreak(n) || n.h))) return;
       }
-      flow.appendChild(document.createElement('div')).className = 'gap';
+      const gap = flow.appendChild(document.createElement('div'));
+      gap.className = 'gap';
+      if (S.book && !written && S.breaks === 'flourish') { gap.className = 'gap big'; gap.appendChild(document.createElement('i')).className = 'orn'; }
+      if (S.book && !written && S.breaks === 'stars') { gap.className = 'gap big'; gap.dataset.stars = '* * *'; }
       fresh = true;
       return;
     }
     const brk = isBreak(b);
     const el = document.createElement(b.h ? 'h2' : 'p');
-    if (b.t === 'rule') el.textContent = '* * *'; else addRuns(el, b.r);
-    if (brk) el.className = 'brk';
+    const opens = S.book && !opener && !brk && !b.h && !b.a && !els.some((e) => e.classList.contains('body'));
+    if (b.t === 'rule') el.textContent = '* * *';
+    else if (opens && S.caps) addOpening(el, b);
+    else addRuns(el, b.r);
+    if (opens) opener = el;
+    if (!brk && !b.h) el.classList.add('body');
+    // The author's own break stays in the page, so places still line up, but is drawn in the chosen style.
+    if (brk) el.className = S.book && S.breaks !== 'written' ? `brk ${S.breaks}` : 'brk';
     else if (b.a) el.style.textAlign = b.a;
     if (b.l && !brk) el.style.marginInlineStart = `${b.l / 16}em`;
     if (!brk && !b.h && !b.a && (written ? b.i : S.para === 'indent' && !fresh)) el.classList.add('in');
@@ -89,12 +124,14 @@ function measure() {
   st.textAlign = S.justify ? 'justify' : 'left';
   st.hyphens = st.webkitHyphens = S.hyphens ? 'auto' : 'manual';
   st.setProperty('--lh', `${lh}px`);
+  st.setProperty('--fs', `${S.size}px`);
   flow.classList.toggle('spaced', S.para === 'spaced');
   view.classList.toggle('scroll', S.mode === 'scroll');
   st.transform = '';
   top = Math.max(inT + 10, 30);
   if (S.mode === 'scroll') {
     Object.assign(st, { left: '0', top: '0', width: 'auto', height: 'auto', columnWidth: 'auto', columnGap: '0', padding: `${top + lh}px ${m}px ${inB + lh * 4}px` });
+    dropCap(lh);
     return;
   }
   const low = Math.max(inB, 12) + 24;
@@ -106,8 +143,73 @@ function measure() {
     columnWidth: `${W - 2 * m}px`, columnGap: `${2 * m}px`, padding: '0',
   });
   step = W;
+  dropCap(lh);
   const box = flow.getBoundingClientRect();
   pages = Math.max(1, Math.floor(($('end').getBoundingClientRect().left - box.left + 1) / step) + 1);
+}
+
+/** A drop cap needs three lines beside it. A shorter opening paragraph goes without. */
+function dropCap(lh) {
+  if (!opener) return;
+  opener.classList.remove('drop');
+  if (!S.drop || !/^[“‘"'(]?[\p{L}\p{N}]/u.test(opener.textContent)) return;
+  const tall = [...opener.getClientRects()].reduce((n, r) => n + r.height, 0);
+  if (tall >= lh * 2.9) opener.classList.add('drop');
+}
+
+// ---- marked words ----
+let flags = [];
+function paintFlags() {
+  for (const m of flow.querySelectorAll('mark')) {
+    const box = m.parentNode;
+    m.replaceWith(...m.childNodes);
+    box.normalize();
+  }
+  for (const f of flags) {
+    const el = !f.lost && els.find((e) => +e.dataset.i === f.p);
+    if (!el) continue;
+    // A word can be part italic, so each piece of it is wrapped separately.
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), pieces = [];
+    let n, at = 0;
+    while ((n = walk.nextNode())) {
+      const a = Math.max(0, f.o - at), z = Math.min(n.length, f.o + f.len - at);
+      if (a < z) pieces.push([n, a, z]);
+      at += n.length;
+    }
+    for (const [node, a, z] of pieces) {
+      const r = document.createRange(), m = document.createElement('mark');
+      r.setStart(node, a); r.setEnd(node, z);
+      m.dataset.f = f.id;
+      r.surroundContents(m);
+    }
+  }
+}
+export function setFlags(list) { flags = list; paintFlags(); }
+/** The word under a finger. Worked out from the layout, as iPhones won't say when selecting is off. */
+function wordAt(x, y) {
+  const el = els.find((e) => !e.classList.contains('brk') && [...e.getClientRects()].some((r) => x >= r.left - 12 && x <= r.right + 12 && y >= r.top && y <= r.bottom));
+  const text = el?.textContent;
+  if (!text) return null;
+  const mine = (r) => r.left >= -4 && r.left <= W;
+  const before = (i) => {
+    const r = pointAt(el, i);
+    if (S.mode !== 'scroll' && !mine(r)) return r.left < 0;
+    return r.bottom < y || (r.top <= y && r.right < x);
+  };
+  let lo = 0, hi = text.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (before(mid)) lo = mid + 1; else hi = mid; }
+  const isWord = (c) => c && /[\p{L}\p{N}\p{M}’'\-]/u.test(c);
+  let at = lo;
+  if (!isWord(text[at])) at = isWord(text[at - 1]) ? at - 1 : isWord(text[at + 1]) ? at + 1 : -1;
+  if (at < 0) return null;
+  let a = at, z = at + 1;
+  while (isWord(text[a - 1])) a--;
+  while (isWord(text[z])) z++;
+  // Quote marks around a word aren't part of it.
+  while (a < z && /[’'\-]/.test(text[a])) a++;
+  while (z > a && /[’'\-]/.test(text[z - 1])) z--;
+  if (a === z) return null;
+  return { p: +el.dataset.i, o: a, len: z - a, word: text.slice(a, z), ...around(text, a, z - a) };
 }
 
 // ---- keeping the place ----
@@ -189,6 +291,7 @@ export async function openChapter(ch, text, settings, at) {
     if (S.mode === 'scroll') view.scrollTop = view.scrollHeight;
     else { page = pages - 1; put(page); }
   } else goPlace(at || { p: 0, o: 0 });
+  paintFlags();
   settled();
   requestAnimationFrame(() => {
     view.style.transition = S.turn === 'none' || calm.matches ? 'none' : 'opacity .22s';
@@ -206,7 +309,7 @@ export async function redraw(ch, settings) {
   S = settings;
   await loadFont();
   if (mine !== round) return;
-  build(ch); measure(); goPlace(keep);
+  build(ch); measure(); goPlace(keep); paintFlags();
   hooks.moved(keep, fraction());
 }
 /** Re-measures without rebuilding, for a resize. */
@@ -249,14 +352,25 @@ export async function turn(dir) {
 }
 
 // ---- touch ----
-let down = null;
+let down = null, holdT;
+const HOLD = 420;
+view.addEventListener('contextmenu', (e) => e.preventDefault());
 view.addEventListener('pointerdown', (e) => {
-  if (!e.isPrimary || e.button) return;
+  clearTimeout(holdT);
+  if (!e.isPrimary || e.button) { down = null; return; }
+  const { clientX: x, clientY: y } = e;
+  holdT = setTimeout(() => {
+    if (!down || down.drag || busy || hooks.menuUp()) return;
+    const w = wordAt(x, y);
+    if (w) { down.held = true; hooks.held(w); }
+  }, HOLD);
   down = { x: e.clientX, y: e.clientY, t: performance.now(), drag: false, menu: hooks.menuOpen() };
 });
 view.addEventListener('pointermove', (e) => {
-  if (!down || !e.isPrimary || S.mode === 'scroll') return;
+  if (!down || !e.isPrimary || down.held) return;
   const dx = e.clientX - down.x;
+  if (Math.hypot(dx, e.clientY - down.y) > 8) clearTimeout(holdT);
+  if (S.mode === 'scroll') return;
   if (!down.drag && Math.abs(dx) > 8) { down.drag = true; try { view.setPointerCapture(e.pointerId); } catch { /* already lifted */ } }
   if (down.drag && !busy && S.turn === 'slide' && !calm.matches) {
     const edge = (dx > 0 && page === 0) || (dx < 0 && page === pages - 1);
@@ -266,7 +380,8 @@ view.addEventListener('pointermove', (e) => {
 view.addEventListener('pointerup', (e) => {
   const d = down;
   down = null;
-  if (!d || !e.isPrimary) return;
+  clearTimeout(holdT);
+  if (!d || !e.isPrimary || d.held) return;
   const dx = e.clientX - d.x, dy = e.clientY - d.y, ms = performance.now() - d.t;
   if (d.drag) {
     if (Math.abs(dx) > Math.min(70, W * 0.18) || (Math.abs(dx) > 24 && ms < 260)) turn(dx < 0 ? 1 : -1);
@@ -279,6 +394,7 @@ view.addEventListener('pointerup', (e) => {
   if (x < 0.3) turn(-1); else if (x > 0.7) turn(1); else hooks.middle();
 });
 view.addEventListener('pointercancel', () => {
+  clearTimeout(holdT);
   if (down?.drag) put(page);
   down = null;
 });

@@ -1,11 +1,11 @@
 // Poss Reader: the shelf, the sheets and the menus.
 import { importClipboard, fromPasteEvent, fromClipboardButton } from './paste.js';
-import { toBlocks, takeTitle, splitChapters, wordsIn } from './book.js';
+import { toBlocks, takeTitle, splitChapters, wordsIn, moveFlags } from './book.js';
 import * as store from './store.js';
 import { THEMES, FONTS, DEFAULTS, PRESETS, tidySettings, applyTheme, themeColours, themeSlot, onSystemChange } from './look.js';
 import * as reader from './reader.js';
 
-export const VERSION = '1.0.1';
+export const VERSION = '1.1.0';
 const WPM = 240;
 const $ = (id) => document.getElementById(id);
 const sheet = $('sheet'), ask = $('ask'), toastEl = $('toast');
@@ -91,27 +91,57 @@ function progress(b) {
 }
 const nameOf = (b, c) => c.title || c.subtitle || `Chapter ${b.chapters.indexOf(c) + 1}`;
 
+const PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+function statusOf(b) {
+  const p = progress(b), cur = b.chapters.find((c) => c.id === b.place?.ch);
+  return !b.chapters.length ? 'Empty' : p >= 1 ? 'Finished' : cur && b.readAt ? nameOf(b, cur) : 'Not started';
+}
+/** A bookcase that fills the screen: books on the top shelves, bare shelves below. */
 function drawShelf() {
-  const box = $('books');
-  if (!books.length) {
-    box.replaceChildren(h('div', { class: 'none' }, h('h2', {}, 'Your shelf is ready'),
+  const W = document.documentElement.clientWidth, H = window.innerHeight;
+  const n = books.length, slots = n + 1;
+  const cols = W < 600 ? (slots <= 2 ? 2 : 3) : Math.max(3, Math.min(7, Math.floor((W - 60) / 178)));
+  const side = W < 600 ? (cols === 2 ? 34 : 24) : 48, gap = W < 600 ? (cols === 2 ? 30 : 17) : 34;
+  const w = Math.min(150, Math.floor((W - 2 * side - (cols - 1) * gap) / cols));
+  const grid = { gridTemplateColumns: `repeat(${cols}, ${w}px)`, columnGap: `${gap}px` };
+  const bookH = Math.round(w * 1.6);
+  const list = [...books].sort((a, b) => (b.readAt || b.added) - (a.readAt || a.added));
+  const tiers = [];
+  const tier = (stand, labels, h0) => {
+    const plank = h('div', { class: 'plank' });
+    if (labels.length) { const l = h('div', { class: 'labels' }, labels); Object.assign(l.style, grid); plank.append(l); }
+    stand.style.height = `${h0}px`;
+    tiers.push(h('div', { class: 'tier' }, stand, plank));
+  };
+  if (!n) {
+    const s = h('div', { class: 'stand' }, h('div', { class: 'card' }, h('h2', {}, 'Your shelf is ready'),
       h('p', {}, 'Add your book, then paste in its chapters from Google Docs. Everything stays on this device.'),
       h('button', { class: 'btn', onclick: () => editBook() }, 'Add a book')));
-    return;
+    tier(s, [], 290);
+  } else {
+    const add = h('button', { class: 'addbook', onclick: () => editBook() });
+    add.innerHTML = PLUS;
+    add.append(h('span', {}, 'Add a book'));
+    const things = [...list, null];
+    for (let i = 0; i < things.length; i += cols) {
+      const row = things.slice(i, i + cols);
+      const stand = h('div', { class: 'stand' }, row.map((b) => (b ? h('div', { class: 'book' },
+        h('button', { class: 'open', 'aria-label': b.chapters.length ? `Read ${b.title}` : `Add chapters to ${b.title}`, onclick: () => (b.chapters.length ? read(b) : bookSheet(b)) }, cover(b))) : add)));
+      Object.assign(stand.style, grid);
+      tier(stand, row.filter(Boolean).map((b) => {
+        const bar = h('i'); bar.style.width = `${Math.round(progress(b) * 100)}%`;
+        return h('button', { class: 'edit', 'aria-label': `Edit ${b.title}. ${statusOf(b)}`, onclick: () => bookSheet(b) }, h('span', { class: 'prog' }, bar), h('span', {}, statusOf(b)));
+      }), bookH + 30);
+    }
   }
-  const one = books.length === 1;
-  const list = [...books].sort((a, b) => (b.readAt || b.added) - (a.readAt || a.added));
-  const cards = list.map((b) => {
-    const p = progress(b), cur = b.chapters.find((c) => c.id === b.place?.ch);
-    const at = !b.chapters.length ? 'No chapters yet' : p >= 1 ? 'Finished' : cur ? nameOf(b, cur) : 'Not started';
-    const bar = h('i'); bar.style.width = `${Math.round(p * 100)}%`;
-    return h('div', { class: `book${one ? ' one' : ''}` },
-      h('button', { class: 'open', 'aria-label': b.chapters.length ? `Read ${b.title}` : `Add chapters to ${b.title}`, onclick: () => (b.chapters.length ? read(b) : bookSheet(b)) }, cover(b)),
-      h('div', { class: 'prog' }, bar), h('p', { class: 'at' }, at),
-      h('button', { class: 'edit', 'aria-label': `Edit ${b.title}`, onclick: () => bookSheet(b) }, 'Edit book'));
-  });
-  box.replaceChildren(...(one ? cards : [h('div', { class: 'many' }, cards)]),
-    h('button', { class: 'addbook', onclick: () => editBook() }, 'Add a book'));
+  // Bare shelves down to the bottom of the screen. The last one may run off the edge, like a real bookcase.
+  const each = bookH + 30 + 56, top = document.querySelector('.crown').offsetHeight;
+  const used = n ? tiers.length * each : 346;
+  const room = H - top - used;
+  for (let y = 0; y < room; y += each) tier(h('div', { class: 'stand bare' }), [], bookH + 30);
+  const box = $('books');
+  box.style.height = room > 0 ? `${H - top}px` : '';
+  box.replaceChildren(...tiers);
 }
 
 // ---------- book details ----------
@@ -157,7 +187,7 @@ function editBook(b) {
   show();
   const save = async () => {
     if (!title.value.trim()) { note.textContent = 'Give the book a title first.'; title.focus(); return; }
-    const fresh = b || { id, chapters: [], added: Date.now(), place: null };
+    const fresh = b || { id, chapters: [], added: Date.now(), place: null, flags: [] };
     const next = { ...fresh, title: title.value.trim(), author: author.value.trim(), cover: pic, changed: Date.now() };
     if (!(await tryTo(() => store.putBook(next)))) return;
     Object.assign(fresh, next);
@@ -174,9 +204,10 @@ function editBook(b) {
 function bookSheet(b) {
   const n = b.chapters.length;
   openSheet('tall', b.title, [
-    h('p', { class: 'note' }, n ? `${n} ${n === 1 ? 'chapter' : 'chapters'}, ${words(total(b))}. Tap a chapter to rename, move, replace or remove it.` : 'No chapters yet. Copy a chapter in Google Docs, then add it here.'),
+    h('p', { class: 'note' }, n ? `${n} ${n === 1 ? 'chapter' : 'chapters'}, ${words(total(b))}. About ${num(Math.max(1, Math.round(total(b) / 275)))} pages as a paperback. Tap a chapter to rename, move, replace or remove it.` : 'No chapters yet. Copy a chapter in Google Docs, then add it here.'),
     h('ul', { class: 'list' }, b.chapters.map((c) => h('li', {}, h('button', { class: 'go', onclick: () => chapterSheet(b, c) }, h('b', {}, nameOf(b, c)), h('small', {}, [c.title && c.subtitle, words(c.words)].filter(Boolean).join(', ')))))),
     h('button', { class: 'btn', onclick: () => pasteSheet(b) }, 'Add a chapter'),
+    b.flags?.length ? h('button', { class: 'btn soft', onclick: () => marksSheet(b, () => bookSheet(b)) }, `Marked words (${b.flags.length})`) : null,
     h('button', { class: 'btn soft', onclick: () => editBook(b) }, 'Title and cover'),
     h('button', { class: 'btn soft', onclick: async () => {
       if (!(await confirmAsk(`Delete “${b.title}” and all its chapters from this device? This can’t be undone.`, 'Delete book'))) return;
@@ -205,8 +236,8 @@ function chapterSheet(b, c) {
     h('button', { class: 'btn soft', onclick: () => pasteSheet(b, c) }, 'Replace the text'),
     h('button', { class: 'btn soft', onclick: async () => {
       if (!(await confirmAsk(`Delete “${nameOf(b, c)}” from this device? This can’t be undone.`, 'Delete chapter'))) return;
-      const list = b.chapters.filter((x) => x !== c), place = b.place?.ch === c.id ? null : b.place;
-      if (await tryTo(() => store.saveBook({ ...b, chapters: list, place, changed: Date.now() }, [], [c.id]))) { Object.assign(b, { chapters: list, place, changed: Date.now() }); bookSheet(b); }
+      const list = b.chapters.filter((x) => x !== c), place = b.place?.ch === c.id ? null : b.place, flags = (b.flags || []).filter((f) => f.ch !== c.id);
+      if (await tryTo(() => store.saveBook({ ...b, chapters: list, place, flags, changed: Date.now() }, [], [c.id]))) { Object.assign(b, { chapters: list, place, flags, changed: Date.now() }); bookSheet(b); }
     } }, 'Delete chapter'),
   ], 'Back', () => bookSheet(b));
 }
@@ -260,8 +291,9 @@ function checkSheet(b, c, blocks, m) {
     const texts = items.map((x) => ({ id: x.id, blocks: x.blocks }));
     const metas = items.map((x) => ({ id: x.id, title: x.title, subtitle: x.subtitle, words: wordsIn(x.blocks) }));
     const list = c ? b.chapters.map((x) => (x === c ? metas[0] : x)) : [...b.chapters, ...metas];
-    if (!(await tryTo(() => store.saveBook({ ...b, chapters: list, changed: Date.now() }, texts)))) return;
-    b.chapters = list; b.changed = Date.now();
+    const flags = c ? (b.flags || []).flatMap((f) => (f.ch === c.id ? moveFlags([f], items[0].blocks) : [f])) : b.flags || [];
+    if (!(await tryTo(() => store.saveBook({ ...b, chapters: list, flags, changed: Date.now() }, texts)))) return;
+    b.chapters = list; b.flags = flags; b.changed = Date.now();
     bookSheet(b);
     toast(c ? 'Chapter replaced' : items.length > 1 ? `${items.length} chapters added` : 'Chapter added');
   };
@@ -305,10 +337,12 @@ async function read(b, c, at) {
   menu(false);
   keepAwake();
   await show(target, at || (!c && b.place) || null);
-  if (!(await store.getKV('tip').catch(() => 1))) {
+  const seen = await store.getKV('tip').catch(() => 2);
+  if (!(seen >= 2) && book) {
+    $('tip').textContent = `${seen ? 'New: press' : 'Tap the right side to turn the page, the left to go back and the middle for the menu. Press'} and hold a word to mark it for later.`;
     $('tip').hidden = false;
-    setTimeout(() => { $('tip').hidden = true; }, 6000);
-    store.setKV('tip', 1).catch(() => {});
+    setTimeout(() => { $('tip').hidden = true; }, 7000);
+    store.setKV('tip', 2).catch(() => {});
   }
 }
 async function show(c, at) {
@@ -317,8 +351,88 @@ async function show(c, at) {
   try { text = await store.getText(c.id); } catch { toast('This chapter couldn’t be opened. Close the app and open it again.', 5000); return; }
   if (mine !== token) return;
   ch = c;
+  flagBar(null);
+  reader.setFlags(flagsHere());
   await reader.openChapter(c, text, S, at);
 }
+// ---------- marked words ----------
+const flagsHere = () => (book?.flags || []).filter((f) => f.ch === ch?.id);
+let marked = null, flagT;
+function flagBar(f) {
+  clearTimeout(flagT);
+  marked = f;
+  $('flagbar').hidden = !f;
+  if (!f) return;
+  $('tip').hidden = true;
+  $('flagword').textContent = f.word;
+  $('flagnote').textContent = f.note ? 'Edit note' : 'Add a note';
+  flagT = setTimeout(() => flagBar(null), 6000);
+}
+async function saveFlags(b, flags) {
+  const was = b.flags;
+  b.flags = flags; b.changed = Date.now();
+  const ok = await tryTo(() => store.putBook(b));
+  if (!ok) b.flags = was;
+  if (book === b && ch) reader.setFlags(flagsHere());
+  return ok;
+}
+async function held(w) {
+  const b = book;
+  const old = flagsHere().find((f) => !f.lost && f.p === w.p && f.o < w.o + w.len && w.o < f.o + f.len);
+  if (old) return flagBar(old);
+  const f = { id: uid(), ch: ch.id, ...w, note: '', at: Date.now() };
+  if (await saveFlags(b, [...(b.flags || []), f]) && book === b) flagBar(f);
+}
+function noteAsk(b, f, then) {
+  const box = h('textarea', { maxlength: '1000', placeholder: 'What needs fixing?' });
+  box.value = f.note;
+  ask.replaceChildren(h('label', { class: 'field' }, h('span', {}, `Note for “${f.word}”`), box),
+    h('button', { class: 'btn', onclick: async () => {
+      if (await saveFlags(b, b.flags.map((x) => (x.id === f.id ? { ...x, note: box.value.trim() } : x)))) { ask.close(); then?.(); }
+    } }, 'Save note'), h('button', { class: 'btn soft', onclick: () => ask.close() }, 'Cancel'));
+  ask.onclose = null;
+  ask.showModal();
+  box.focus();
+}
+$('flagnote').onclick = () => { const f = marked; flagBar(null); if (f) noteAsk(book, f); };
+$('flagoff').onclick = () => { const f = marked; flagBar(null); if (f) saveFlags(book, book.flags.filter((x) => x.id !== f.id)); };
+const inOrder = (b) => b.chapters.map((c) => [c, (b.flags || []).filter((f) => f.ch === c.id).sort((x, y) => x.p - y.p || x.o - y.o)]).filter(([, l]) => l.length);
+const TICK = '<i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg></i>';
+function marksSheet(b, back) {
+  const done = new Set();
+  // Ticked marks go when the list is left, so a slip of the finger can be undone.
+  const tidy = () => { if (done.size) { const gone = new Set(done); done.clear(); return saveFlags(b, b.flags.filter((f) => !gone.has(f.id))); } };
+  const leave = async () => { onSheetClose = null; await tidy(); if (back) back(); else sheet.close(); };
+  const groups = inOrder(b);
+  const row = (c, f) => {
+    const li = h('li');
+    const tick = h('button', { class: 'tick', 'aria-label': `Fixed: ${f.word}`, 'aria-pressed': 'false', onclick: () => {
+      const on = !done.has(f.id);
+      if (on) done.add(f.id); else done.delete(f.id);
+      tick.setAttribute('aria-pressed', String(on)); li.classList.toggle('done', on);
+    } });
+    tick.innerHTML = TICK;
+    li.append(h('button', { class: 'go', 'aria-label': f.lost ? `Edit note for ${f.word}` : `Go to ${f.word}`, onclick: async () => {
+      if (f.lost) return noteAsk(b, f, () => marksSheet(b, back));
+      onSheetClose = null;
+      await tidy();
+      sheet.close(); read(b, c, { p: f.p, o: f.o });
+    } }, h('p', {}, f.pre, h('b', {}, f.word), f.post), f.note ? h('p', { class: 'mine' }, f.note) : null,
+    f.lost ? h('small', {}, 'This passage has changed since you marked it.') : null), tick);
+    return li;
+  };
+  openSheet('tall marks', 'Marked words', [
+    groups.length ? h('p', { class: 'note' }, 'Tap a passage to go to it. Tick it once it’s fixed in Google Docs, and it goes when you leave this list.') : h('p', { class: 'note' }, 'Nothing marked yet. While reading, press and hold a word to mark it.'),
+    ...groups.flatMap(([c, l]) => [h('h3', { class: 'h3' }, nameOf(b, c)), h('ul', { class: 'list' }, l.map((f) => row(c, f)))]),
+    groups.length ? h('button', { class: 'btn', onclick: () => copyMarks(b) }, 'Copy the list') : null,
+  ], back ? 'Back' : 'Done', leave);
+  onSheetClose = tidy;
+}
+async function copyMarks(b) {
+  const text = inOrder(b).map(([c, l]) => `${nameOf(b, c)}\n${l.map((f) => `- ${f.word}${f.note ? `: ${f.note}` : ''}\n  …${(f.pre + f.word + f.post).trim()}…`).join('\n')}`).join('\n\n');
+  try { await navigator.clipboard.writeText(text); toast('List copied'); } catch { toast('The list couldn’t be copied. Try again.'); }
+}
+
 function edge(dir) {
   const next = book.chapters[book.chapters.indexOf(ch) + dir];
   if (next) show(next, dir < 0 ? 'end' : null);
@@ -352,11 +466,14 @@ function drawFoot(f) {
   s.setAttribute('aria-valuetext', i.scroll ? `${Math.round(f * 100)}% of chapter` : `Page ${i.page + 1} of ${i.pages}`);
   $('where').textContent = i.scroll ? `${Math.round(f * 100)}% of this chapter, ${pct} of the book` : `Page ${i.page + 1} of ${i.pages}, ${pct} of the book`;
 }
-function menu(on) { $('topbar').hidden = $('botbar').hidden = !on; if (on) $('tip').hidden = true; }
+function menu(on) { if (on) flagBar(null); $('topbar').hidden = $('botbar').hidden = !on; if (on) $('tip').hidden = true; }
 const menuOpen = () => !$('topbar').hidden;
+/** A tap while the marked-word bar is showing just puts it away. */
+const middle = () => { if (!$('flagbar').hidden) flagBar(null); else menu(!menuOpen()); };
 function home() {
   token++;
   savePlace();
+  flagBar(null);
   book = ch = null;
   $('reader').hidden = true; $('shelf').hidden = false; document.body.classList.add('home');
   lock?.release().catch(() => {}); lock = null;
@@ -365,7 +482,7 @@ function home() {
 }
 function contents() {
   const b = book;
-  openSheet('', 'Contents', [h('ul', { class: 'list' }, b.chapters.map((c) => h('li', { class: c === ch ? 'now' : '' },
+  openSheet('', 'Contents', [h('button', { class: 'btn soft', onclick: () => marksSheet(b) }, b.flags?.length ? `Marked words (${b.flags.length})` : 'Marked words'), h('ul', { class: 'list' }, b.chapters.map((c) => h('li', { class: c === ch ? 'now' : '' },
     h('button', { class: 'go', 'aria-current': c === ch ? 'true' : null, onclick: () => { sheet.close(); menu(false); show(c, null); } }, h('b', {}, nameOf(b, c)), c.title && c.subtitle && h('small', {}, c.subtitle)))))]);
   sheet.querySelector('.now')?.scrollIntoView({ block: 'center' });
 }
@@ -410,7 +527,7 @@ function lookSheet() {
   const colour = (label, key) => h('label', { class: 'row' }, label, h('input', { type: 'color', value: S[key], oninput: (e) => change({ [key]: e.target.value }, false) }));
   const all = [...PRESETS, ...presets];
   openSheet('look', book ? 'Text and colours' : 'Settings', [
-    h('div', { class: 'opt' }, all.map((p) => h('button', { onclick: () => { change({ ...p.s }); lookSheet(); toast(`${p.name} is on`); } }, p.name)),
+    h('div', { class: 'opt' }, all.map((p) => h('button', { onclick: () => { change({ ...p.s, shelf: S.shelf }); lookSheet(); toast(`${p.name} is on`); } }, p.name)),
       h('button', { onclick: savePreset }, 'Save this look'), presets.length ? h('button', { onclick: removePreset }, 'Remove a look') : null),
     sec('Colours',
       flip('Follow my phone’s light and dark mode', 'auto', false, lookSheet),
@@ -423,11 +540,17 @@ function lookSheet() {
     sec('Paragraphs',
       pick('para', [['indent', 'Indented'], ['spaced', 'Spaced apart'], ['written', 'As I wrote them']]),
       flip('Straight right edge', 'justify'), flip('Hyphenate long words', 'hyphens')),
+    sec('Book view',
+      flip('Dress pages like a paperback', 'book', false, () => { change({ justify: S.book, hyphens: S.book }); lookSheet(); }),
+      S.book && flip('Drop cap to open a chapter', 'drop'), S.book && flip('First words in small capitals', 'caps'),
+      S.book && h('span', { class: 'lab' }, 'Scene breaks'), S.book && pick('breaks', [['flourish', 'Flourish'], ['stars', 'Stars'], ['space', 'Space'], ['written', 'As I wrote them']]),
+      S.book && S.drop && h('p', { class: 'note' }, 'A chapter that opens with a very short paragraph goes without the drop cap.')),
     sec('Reading',
       pick('mode', [['pages', 'Turn pages'], ['scroll', 'Scroll']], true, true),
       S.mode === 'pages' && h('span', { class: 'lab' }, 'Page turn'), S.mode === 'pages' && pick('turn', [['slide', 'Slide'], ['fade', 'Fade'], ['none', 'Instant']], true),
       S.mode === 'pages' && h('span', { class: 'lab' }, 'At the bottom of the page'), S.mode === 'pages' && pick('footer', [['none', 'Nothing'], ['time', 'Time left'], ['page', 'Page'], ['percent', 'Percent']]),
       navigator.wakeLock && flip('Keep the screen on while reading', 'awake', false, () => (S.awake ? keepAwake() : lock?.release().catch(() => {})))),
+    !book && sec('Bookcase', pick('shelf', [['match', 'Match my colours'], ['oak', 'Oak'], ['walnut', 'Walnut'], ['painted', 'Painted']], false)),
     !book && backupPart(),
   ]);
   sheet.scrollTop = keep;
@@ -516,6 +639,7 @@ function checkBackup(d) {
       book: {
         id: String(b.id), title: str(b.title) || 'Untitled', author: str(b.author), cover: /^data:image\/jpeg;base64,/.test(b.cover) ? b.cover : null,
         added: +b.added || Date.now(), readAt: +b.readAt || 0, changed: +b.changed || 0, chapters: chapters.map((c) => c.meta),
+        flags: (Array.isArray(b.flags) ? b.flags : []).filter((f) => f && typeof f.word === 'string').map((f) => ({ id: str(f.id, 60) || uid(), ch: String(f.ch), p: +f.p || 0, o: +f.o || 0, len: str(f.word, 100).length, word: str(f.word, 100), pre: str(f.pre), post: str(f.post), note: str(f.note, 1000), at: +f.at || 0, lost: !!f.lost })),
         place: p ? { ch: String(p.ch), p: +p.p || 0, o: +p.o || 0, f: Math.min(1, Math.max(0, +p.f || 0)) } : null,
       },
       texts: chapters.map((c) => ({ id: c.meta.id, blocks: c.blocks })),
@@ -544,7 +668,7 @@ async function restore(file) {
 }
 
 // ---------- start ----------
-reader.initReader({ moved, edge, menuOpen, middle: () => menu(!menuOpen()), nextName: () => { const n = book?.chapters[book.chapters.indexOf(ch) + 1]; return n ? nameOf(book, n) : ''; } });
+reader.initReader({ moved, edge, held, menuUp: menuOpen, menuOpen: () => menuOpen() || !$('flagbar').hidden, middle, nextName: () => { const n = book?.chapters[book.chapters.indexOf(ch) + 1]; return n ? nameOf(book, n) : ''; } });
 $('homeLook').onclick = lookSheet;
 $('toLook').onclick = lookSheet;
 $('toContents').onclick = contents;
@@ -560,7 +684,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Enter') menu(!menuOpen());
 });
 let rt;
-addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (book && ch) reader.resize(); }, 120); });
+addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (book && ch) reader.resize(); else drawShelf(); }, 120); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (book) savePlace(); } else keepAwake(); });
 addEventListener('pagehide', () => { if (book) savePlace(); });
 onSystemChange(() => applyTheme(S));

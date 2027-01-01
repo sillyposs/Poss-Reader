@@ -124,3 +124,27 @@ export function blanksAreSpacing(blocks) {
   }
   return gaps > joins * 0.5;
 }
+
+/** The words either side of a marked word, so the list makes sense on its own. */
+export function around(text, o, len) {
+  const pre = text.slice(Math.max(0, o - 70), o), post = text.slice(o + len, o + len + 70);
+  return { pre: o > 70 ? pre.replace(/^\S*\s/, '') : pre, post: o + len + 70 < text.length ? post.replace(/\s\S*$/, '') : post };
+}
+
+/**
+ * After a chapter's text is replaced, finds where each marked word is now.
+ * Marks whose surroundings changed are kept, but flagged as lost.
+ */
+export function moveFlags(flags, blocks) {
+  const texts = blocks.map(textOf);
+  return flags.map((f) => {
+    const before = f.pre.slice(-30), look = before + f.word + f.post.slice(0, 30);
+    let best = null;
+    texts.forEach((t, p) => {
+      for (let i = t.indexOf(look); i >= 0; i = t.indexOf(look, i + 1)) {
+        if (!best || Math.abs(p - f.p) < Math.abs(best.p - f.p)) best = { p, o: i + before.length };
+      }
+    });
+    return best ? { ...f, ...best, lost: false } : { ...f, lost: true };
+  });
+}

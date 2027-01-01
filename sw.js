@@ -1,6 +1,6 @@
 // Lets Poss Reader open with no signal. Change VERSION whenever any file changes,
 // or phones will keep showing the old one.
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 const CACHE = `poss-reader-${VERSION}`;
 const FILES = ['./', 'style.css', 'app.js', 'reader.js', 'book.js', 'look.js', 'store.js', 'paste.js', 'manifest.webmanifest',
   'icons/poss-180.png', 'icons/poss-192.png', 'icons/poss-512.png',

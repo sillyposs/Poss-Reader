@@ -21,14 +21,15 @@
 <div id="safe" aria-hidden="true"></div>
 
 <main id="shelf">
-  <header><h1>Poss Reader</h1><button id="homeLook" class="ib" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button></header>
+  <header class="crown"><h1>Poss Reader</h1><button id="homeLook" class="ib" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button></header>
   <div id="books"></div>
 </main>
 
 <section id="reader" aria-label="Reading" hidden>
   <div id="view"><article id="flow" lang="en-GB"></article></div>
   <div id="foot" aria-hidden="true"></div>
-  <div id="tip" hidden>Tap the right side to turn the page and the left to go back. Tap the middle for the menu.</div>
+  <div id="tip" hidden></div>
+  <div id="flagbar" role="group" aria-label="Marked word" hidden><b id="flagword"></b><button id="flagnote">Add a note</button><button id="flagoff">Remove</button></div>
   <nav id="topbar" class="bar" hidden>
     <button class="ib" id="toShelf" aria-label="Back to the shelf"><svg viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></svg></button>
     <b id="barTitle"></b>
