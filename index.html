@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Poss Reader">
+<meta name="theme-color" content="#f1ecdd">
+<meta name="robots" content="noindex">
+<meta name="description" content="A calm place to read your own book.">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+<title>Poss Reader</title>
+</head>
+<body class="home">
+<div id="safe" aria-hidden="true"></div>
+
+<main id="shelf">
+  <header><h1>Poss Reader</h1><button id="homeLook" class="ib" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button></header>
+  <div id="books"></div>
+</main>
+
+<section id="reader" aria-label="Reading" hidden>
+  <div id="view"><article id="flow" lang="en-GB"></article></div>
+  <div id="foot" aria-hidden="true"></div>
+  <div id="tip" hidden>Tap the right side to turn the page and the left to go back. Tap the middle for the menu.</div>
+  <nav id="topbar" class="bar" hidden>
+    <button class="ib" id="toShelf" aria-label="Back to the shelf"><svg viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></svg></button>
+    <b id="barTitle"></b>
+    <button class="ib" id="toContents" aria-label="Contents"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
+    <button class="ib aa" id="toLook" aria-label="Text and colours">Aa</button>
+  </nav>
+  <div id="botbar" class="bar" hidden>
+    <input type="range" id="scrub" min="0" step="1" aria-label="Place in chapter">
+    <div id="where"></div>
+  </div>
+</section>
+
+<dialog id="sheet"></dialog>
+<dialog id="ask"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>Poss Reader needs JavaScript turned on.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

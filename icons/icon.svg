@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d2f33"/><stop offset=".6" stop-color="#12524a"/><stop offset="1" stop-color="#1f7a60"/></linearGradient>
+<radialGradient id="halo" cx=".5" cy=".36" r=".45"><stop offset="0" stop-color="#ffe9ad" stop-opacity=".34"/><stop offset="1" stop-color="#ffe9ad" stop-opacity="0"/></radialGradient>
+<linearGradient id="page" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffaf0"/><stop offset="1" stop-color="#eddcba"/></linearGradient>
+<linearGradient id="moon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset="1" stop-color="#f7cf72"/></linearGradient>
+<mask id="cres"><circle cx="512" cy="350" r="178" fill="#fff"/><circle cx="592" cy="302" r="156" fill="#000"/></mask>
+</defs>
+<rect width="1024" height="1024" fill="url(#bg)"/><rect width="1024" height="1024" fill="url(#halo)"/>
+<rect x="300" y="150" width="420" height="400" fill="url(#moon)" mask="url(#cres)"/>
+<path d="M172 838V586c112-22 244-8 340 62 96-70 228-84 340-62v252c-112-20-244-8-340 48-96-56-228-68-340-48z" fill="#082624" opacity=".45" transform="translate(0 22)"/>
+<path d="M512 648c-96-70-228-84-340-62v252c112-20 244-8 340 48z" fill="url(#page)"/>
+<path d="M512 648c96-70 228-84 340-62v252c-112-20-244-8-340 48z" fill="url(#page)"/>
+<path d="M512 648v238" stroke="#cdb684" stroke-width="8"/>
+<g stroke="#c7b184" stroke-width="15" stroke-linecap="round" fill="none"><path d="M238 660c76-7 148 4 208 34M238 726c76-7 148 4 208 34M578 694c60-30 132-41 208-34M578 760c60-30 132-41 208-34"/></g>
+</svg>

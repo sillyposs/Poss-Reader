@@ -1,0 +1,581 @@
+// Poss Reader: the shelf, the sheets and the menus.
+import { importClipboard, fromPasteEvent, fromClipboardButton } from './paste.js';
+import { toBlocks, takeTitle, splitChapters, wordsIn } from './book.js';
+import * as store from './store.js';
+import { THEMES, FONTS, DEFAULTS, PRESETS, tidySettings, applyTheme, themeColours, themeSlot, onSystemChange } from './look.js';
+import * as reader from './reader.js';
+
+export const VERSION = '1.0.0';
+const WPM = 240;
+const $ = (id) => document.getElementById(id);
+const sheet = $('sheet'), ask = $('ask'), toastEl = $('toast');
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+const num = (n) => n.toLocaleString('en-GB');
+const words = (n) => `${num(n)} ${n === 1 ? 'word' : 'words'}`;
+
+/** Makes an element. Text is always added as text, never as HTML. */
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k in el && k !== 'list' && typeof v !== 'string') el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  el.append(...kids.flat().filter((x) => x != null && x !== false));
+  return el;
+}
+
+let books = [], S = { ...DEFAULTS }, presets = [], lastBackup = 0;
+let book = null, ch = null, token = 0;
+
+let toastT;
+function toast(msg, ms = 2600) {
+  const t = toastEl;
+  // Sits inside an open sheet, because a sheet covers everything outside it.
+  (ask.open ? ask : sheet.open ? sheet : document.body).append(t);
+  t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => t.classList.remove('on'), ms);
+}
+async function tryTo(fn) {
+  try { await fn(); return true; } catch (e) {
+    console.error(e);
+    toast(e?.name === 'QuotaExceededError' ? 'This phone is out of storage, so that wasn’t saved.' : 'That couldn’t be saved. Close the app, open it again and retry.', 5000);
+    return false;
+  }
+}
+function confirmAsk(text, yes) {
+  return new Promise((ok) => {
+    let answer = false;
+    ask.replaceChildren(h('p', {}, text),
+      h('button', { class: 'btn', onclick: () => { answer = true; ask.close(); } }, yes),
+      h('button', { class: 'btn soft', onclick: () => ask.close() }, 'Cancel'));
+    ask.onclose = () => ok(answer);
+    ask.showModal();
+  });
+}
+let onSheetClose = null;
+function openSheet(kind, title, body, done = 'Done', back = null) {
+  sheet.className = kind;
+  document.body.append(toastEl);
+  sheet.replaceChildren(h('div', { class: 'head' }, h('h2', {}, title), h('button', { onclick: () => (back ? back() : sheet.close()) }, done)), ...body.filter(Boolean));
+  sheet.scrollTop = 0;
+  if (!sheet.open) sheet.showModal();
+}
+sheet.addEventListener('click', (e) => { if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close(); });
+sheet.addEventListener('close', () => {
+  document.body.append(toastEl);
+  const f = onSheetClose; onSheetClose = null; f?.();
+  if (!$('shelf').hidden) drawShelf();
+});
+
+// ---------- the shelf ----------
+const CLOTH = ['#2f4a40', '#34415c', '#5b3a4a', '#6b4b26', '#3d4a2b'];
+function cover(b) {
+  const el = h('span', { class: 'cover' });
+  if (b.cover) el.append(h('img', { src: b.cover, alt: '' }));
+  else {
+    el.style.background = CLOTH[[...b.id].reduce((n, c) => n + c.charCodeAt(0), 0) % CLOTH.length];
+    el.append(h('span', { class: 'made' }, h('b', {}, b.title), h('i', {}, b.author || '')));
+  }
+  return el;
+}
+const total = (b) => b.chapters.reduce((n, c) => n + c.words, 0);
+function progress(b) {
+  const at = b.chapters.findIndex((c) => c.id === b.place?.ch);
+  if (at < 0) return 0;
+  const before = b.chapters.slice(0, at).reduce((n, c) => n + c.words, 0);
+  return total(b) ? (before + (b.place.f || 0) * b.chapters[at].words) / total(b) : 0;
+}
+const nameOf = (b, c) => c.title || c.subtitle || `Chapter ${b.chapters.indexOf(c) + 1}`;
+
+function drawShelf() {
+  const box = $('books');
+  if (!books.length) {
+    box.replaceChildren(h('div', { class: 'none' }, h('h2', {}, 'Your shelf is ready'),
+      h('p', {}, 'Add your book, then paste in its chapters from Google Docs. Everything stays on this device.'),
+      h('button', { class: 'btn', onclick: () => editBook() }, 'Add a book')));
+    return;
+  }
+  const one = books.length === 1;
+  const list = [...books].sort((a, b) => (b.readAt || b.added) - (a.readAt || a.added));
+  const cards = list.map((b) => {
+    const p = progress(b), cur = b.chapters.find((c) => c.id === b.place?.ch);
+    const at = !b.chapters.length ? 'No chapters yet' : p >= 1 ? 'Finished' : cur ? nameOf(b, cur) : 'Not started';
+    const bar = h('i'); bar.style.width = `${Math.round(p * 100)}%`;
+    return h('div', { class: `book${one ? ' one' : ''}` },
+      h('button', { class: 'open', 'aria-label': b.chapters.length ? `Read ${b.title}` : `Add chapters to ${b.title}`, onclick: () => (b.chapters.length ? read(b) : bookSheet(b)) }, cover(b)),
+      h('div', { class: 'prog' }, bar), h('p', { class: 'at' }, at),
+      h('button', { class: 'edit', 'aria-label': `Edit ${b.title}`, onclick: () => bookSheet(b) }, 'Edit book'));
+  });
+  box.replaceChildren(...(one ? cards : [h('div', { class: 'many' }, cards)]),
+    h('button', { class: 'addbook', onclick: () => editBook() }, 'Add a book'));
+}
+
+// ---------- book details ----------
+async function shrink(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, 1600 / img.naturalHeight, 1600 / img.naturalWidth);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return { data: c.toDataURL('image/jpeg', 0.88), ratio: img.naturalHeight / img.naturalWidth };
+  } finally { URL.revokeObjectURL(url); }
+}
+function editBook(b) {
+  const title = h('input', { type: 'text', value: b?.title || '', maxlength: '200', autocomplete: 'off' });
+  const author = h('input', { type: 'text', value: b?.author || books.at(-1)?.author || '', maxlength: '120', autocomplete: 'off' });
+  let pic = b?.cover || null;
+  const id = b?.id || uid();
+  const holder = h('div'), note = h('p', { class: 'note' });
+  holder.style.flex = 'none';
+  const side = h('div');
+  const show = () => {
+    holder.replaceChildren(cover({ id, title: title.value || 'Title', author: author.value, cover: pic }));
+    side.replaceChildren(h('button', { class: 'btn soft', onclick: () => file.click() }, pic ? 'Change cover' : 'Choose a cover'),
+      ...(pic ? [h('button', { class: 'btn soft', onclick: () => { pic = null; note.textContent = ''; show(); } }, 'Remove cover')] : []));
+  };
+  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
+    const f = file.files[0]; file.value = '';
+    if (!f) return;
+    try {
+      const r = await shrink(f);
+      pic = r.data;
+      note.textContent = Math.abs(r.ratio - 1.6) > 0.04 ? 'This image isn’t the 1.6 to 1 shape KDP recommends, so its edges are trimmed on the shelf.' : '';
+      show();
+    } catch { note.textContent = 'That image couldn’t be opened. Try a JPEG or PNG.'; }
+  } });
+  title.oninput = author.oninput = () => { if (!pic) show(); };
+  show();
+  const save = async () => {
+    if (!title.value.trim()) { note.textContent = 'Give the book a title first.'; title.focus(); return; }
+    const fresh = b || { id, chapters: [], added: Date.now(), place: null };
+    const next = { ...fresh, title: title.value.trim(), author: author.value.trim(), cover: pic, changed: Date.now() };
+    if (!(await tryTo(() => store.putBook(next)))) return;
+    Object.assign(fresh, next);
+    if (!b) { books.push(fresh); navigator.storage?.persist?.().catch(() => {}); }
+    bookSheet(fresh);
+  };
+  openSheet('tall', b ? 'Title and cover' : 'Add a book', [
+    h('div', { class: 'coverrow' }, holder, side), file, note,
+    h('label', { class: 'field' }, h('span', {}, 'Title'), title),
+    h('label', { class: 'field' }, h('span', {}, 'Author'), author),
+    h('button', { class: 'btn', onclick: save }, b ? 'Save' : 'Add book'),
+  ], 'Cancel', b ? () => bookSheet(b) : null);
+}
+function bookSheet(b) {
+  const n = b.chapters.length;
+  openSheet('tall', b.title, [
+    h('p', { class: 'note' }, n ? `${n} ${n === 1 ? 'chapter' : 'chapters'}, ${words(total(b))}. Tap a chapter to rename, move, replace or remove it.` : 'No chapters yet. Copy a chapter in Google Docs, then add it here.'),
+    h('ul', { class: 'list' }, b.chapters.map((c) => h('li', {}, h('button', { class: 'go', onclick: () => chapterSheet(b, c) }, h('b', {}, nameOf(b, c)), h('small', {}, [c.title && c.subtitle, words(c.words)].filter(Boolean).join(', ')))))),
+    h('button', { class: 'btn', onclick: () => pasteSheet(b) }, 'Add a chapter'),
+    h('button', { class: 'btn soft', onclick: () => editBook(b) }, 'Title and cover'),
+    h('button', { class: 'btn soft', onclick: async () => {
+      if (!(await confirmAsk(`Delete “${b.title}” and all its chapters from this device? This can’t be undone.`, 'Delete book'))) return;
+      if (!(await tryTo(() => store.deleteBook(b)))) return;
+      books = books.filter((x) => x !== b); sheet.close(); toast('Book deleted');
+    } }, 'Delete book'),
+  ]);
+}
+function chapterSheet(b, c) {
+  const title = h('input', { type: 'text', value: c.title, maxlength: '200' });
+  const sub = h('input', { type: 'text', value: c.subtitle, maxlength: '200' });
+  const at = b.chapters.indexOf(c);
+  const pos = h('select', {}, b.chapters.map((x, i) => h('option', { value: String(i) }, `${i + 1} of ${b.chapters.length}`)));
+  pos.value = String(at);
+  openSheet('tall', nameOf(b, c), [
+    h('label', { class: 'field' }, h('span', {}, 'Title'), title),
+    h('label', { class: 'field' }, h('span', {}, 'Second line, if there is one'), sub),
+    h('label', { class: 'field' }, h('span', {}, 'Position in the book'), pos),
+    h('button', { class: 'btn', onclick: async () => {
+      const list = b.chapters.filter((x) => x !== c);
+      const next = { ...c, title: title.value.trim(), subtitle: sub.value.trim() };
+      list.splice(+pos.value, 0, next);
+      if (await tryTo(() => store.saveBook({ ...b, chapters: list, changed: Date.now() }))) { b.chapters = list; b.changed = Date.now(); bookSheet(b); }
+    } }, 'Save'),
+    h('button', { class: 'btn soft', onclick: () => { sheet.close(); read(b, c); } }, 'Read from here'),
+    h('button', { class: 'btn soft', onclick: () => pasteSheet(b, c) }, 'Replace the text'),
+    h('button', { class: 'btn soft', onclick: async () => {
+      if (!(await confirmAsk(`Delete “${nameOf(b, c)}” from this device? This can’t be undone.`, 'Delete chapter'))) return;
+      const list = b.chapters.filter((x) => x !== c), place = b.place?.ch === c.id ? null : b.place;
+      if (await tryTo(() => store.saveBook({ ...b, chapters: list, place, changed: Date.now() }, [], [c.id]))) { Object.assign(b, { chapters: list, place, changed: Date.now() }); bookSheet(b); }
+    } }, 'Delete chapter'),
+  ], 'Back', () => bookSheet(b));
+}
+
+// ---------- pasting ----------
+function pasteSheet(b, c) {
+  const status = h('p', { class: 'note', 'aria-live': 'polite' });
+  let busy = false;
+  const take = async (content) => {
+    if (busy) return;
+    if (!content || (!content.html.trim() && !content.text.trim())) { status.textContent = 'Nothing came through. Copy the chapter in Google Docs, then try again.'; return; }
+    busy = true; status.textContent = 'Reading the text…';
+    try {
+      const m = await importClipboard(content, (f) => { status.textContent = `Reading the text… ${Math.round(f * 100)}%`; });
+      const blocks = toBlocks(m.paragraphs);
+      if (!wordsIn(blocks)) status.textContent = 'No words came through. Copy the chapter again, then retry.';
+      else if (box.isConnected) checkSheet(b, c, blocks, m);
+    } catch (e) { console.error(e); status.textContent = 'That text couldn’t be read. Copy it again, then retry.'; }
+    busy = false;
+  };
+  const box = h('div', { class: 'paste', contenteditable: 'true', role: 'textbox', 'aria-label': 'Paste your chapter here', spellcheck: 'false',
+    onpaste: (e) => { e.preventDefault(); take(fromPasteEvent(e)); },
+    onbeforeinput: (e) => { if (e.inputType !== 'insertFromPaste') e.preventDefault(); }, ondrop: (e) => e.preventDefault() });
+  const button = navigator.clipboard?.read && h('button', { class: 'btn', onclick: async () => {
+    let content;
+    try { content = await fromClipboardButton(); } catch { status.textContent = 'Pasting wasn’t allowed. Tap Paste chapter again, then tap the small Paste bubble. Or use the box.'; return; }
+    take(content);
+  } }, 'Paste chapter');
+  openSheet('tall', c ? `Replace ${nameOf(b, c)}` : 'Add a chapter', [
+    h('p', { class: 'note' }, 'In Google Docs, open the chapter, choose Select all, then Copy. Italics, bold, centring and scene breaks come with it.'),
+    button, box, status,
+  ], 'Back', () => (c ? chapterSheet(b, c) : bookSheet(b)));
+}
+function peek(blocks) {
+  const box = h('div', { class: 'peek', tabindex: '0', 'aria-label': 'Preview' });
+  for (const x of blocks.filter((y) => y.t === 'p').slice(0, 8)) {
+    const p = h('p');
+    for (const [t, f] of x.r) { const s = h('span', {}, t); if (f.includes('i')) s.style.fontStyle = 'italic'; if (f.includes('b')) s.style.fontWeight = '700'; if (f.includes('u')) s.style.textDecoration = 'underline'; p.append(s); }
+    if (x.a) p.style.textAlign = x.a;
+    box.append(p);
+  }
+  return box;
+}
+function checkSheet(b, c, blocks, m) {
+  const parts = c ? [blocks] : splitChapters(blocks);
+  const warn = [];
+  if (m.sourceApp === 'plain-text') warn.push('Only plain text arrived, so italics and other formatting are missing. Copy it again from Google Docs to keep them.');
+  if (m.notes.some((n) => n.code === 'images')) warn.push('Pictures were left out.');
+  const notes = warn.map((w) => h('p', { class: 'note bad' }, w));
+  const save = async (items) => {
+    const texts = items.map((x) => ({ id: x.id, blocks: x.blocks }));
+    const metas = items.map((x) => ({ id: x.id, title: x.title, subtitle: x.subtitle, words: wordsIn(x.blocks) }));
+    const list = c ? b.chapters.map((x) => (x === c ? metas[0] : x)) : [...b.chapters, ...metas];
+    if (!(await tryTo(() => store.saveBook({ ...b, chapters: list, changed: Date.now() }, texts)))) return;
+    b.chapters = list; b.changed = Date.now();
+    bookSheet(b);
+    toast(c ? 'Chapter replaced' : items.length > 1 ? `${items.length} chapters added` : 'Chapter added');
+  };
+  const back = () => pasteSheet(b, c);
+  const single = () => {
+    const got = takeTitle(blocks);
+    const title = h('input', { type: 'text', value: got.title || c?.title || '', maxlength: '200' });
+    const sub = h('input', { type: 'text', value: got.title ? got.subtitle : c?.subtitle || '', maxlength: '200' });
+    const cut = h('input', { type: 'checkbox', checked: true });
+    const holder = h('div');
+    const body = () => (got.title && cut.checked ? got.blocks : blocks);
+    const show = () => holder.replaceChildren(peek(body()));
+    cut.onchange = () => { if (!cut.checked) { title.value = c?.title || ''; sub.value = c?.subtitle || ''; } else { title.value = got.title; sub.value = got.subtitle; } show(); };
+    show();
+    openSheet('tall', 'Check it over', [...notes,
+      h('label', { class: 'field' }, h('span', {}, 'Title'), title),
+      h('label', { class: 'field' }, h('span', {}, 'Second line, if there is one'), sub),
+      got.title && h('label', { class: 'row' }, 'Take the title from the top of the text', cut),
+      h('p', { class: 'note' }, `${words(wordsIn(blocks))}. This is how it starts:`), holder,
+      h('button', { class: 'btn', onclick: () => save([{ id: c?.id || uid(), title: title.value.trim(), subtitle: sub.value.trim(), blocks: body() }]) }, c ? 'Replace chapter' : 'Add chapter'),
+      parts.length > 1 && h('button', { class: 'btn soft', onclick: several }, `Split into ${parts.length} chapters`),
+    ], 'Back', back);
+  };
+  const several = () => {
+    const items = parts.map((p) => ({ id: uid(), ...takeTitle(p) }));
+    openSheet('tall', `${parts.length} chapters found`, [...notes,
+      h('ul', { class: 'list' }, items.map((x) => h('li', {}, h('div', { class: 'go' }, h('b', {}, x.title || 'Untitled'), h('small', {}, [x.subtitle, words(wordsIn(x.blocks))].filter(Boolean).join(', ')))))),
+      h('button', { class: 'btn', onclick: () => save(items) }, `Add ${parts.length} chapters`),
+      h('button', { class: 'btn soft', onclick: single }, 'Keep it as one chapter'),
+    ], 'Back', back);
+  };
+  if (parts.length > 1) several(); else single();
+}
+
+// ---------- reading ----------
+async function read(b, c, at) {
+  book = b;
+  toastEl.classList.remove('on');
+  const target = c || b.chapters.find((x) => x.id === b.place?.ch) || b.chapters[0];
+  $('shelf').hidden = true; $('reader').hidden = false; document.body.classList.remove('home');
+  menu(false);
+  keepAwake();
+  await show(target, at || (!c && b.place) || null);
+  if (!(await store.getKV('tip').catch(() => 1))) {
+    $('tip').hidden = false;
+    setTimeout(() => { $('tip').hidden = true; }, 6000);
+    store.setKV('tip', 1).catch(() => {});
+  }
+}
+async function show(c, at) {
+  const mine = ++token;
+  let text;
+  try { text = await store.getText(c.id); } catch { toast('This chapter couldn’t be opened. Close the app and open it again.', 5000); return; }
+  if (mine !== token) return;
+  ch = c;
+  await reader.openChapter(c, text, S, at);
+}
+function edge(dir) {
+  const next = book.chapters[book.chapters.indexOf(ch) + dir];
+  if (next) show(next, dir < 0 ? 'end' : null);
+  else if (dir > 0) { if (S.mode === 'scroll') home(); else toast('That’s the end of the book'); }
+}
+let saveT;
+function savePlace() {
+  clearTimeout(saveT); saveT = 0;
+  if (book) store.putBook(book).catch(() => {});
+}
+function moved(place, f) {
+  if (!book || !ch) return;
+  book.place = { ch: ch.id, ...place, f };
+  book.readAt = Date.now();
+  clearTimeout(saveT); saveT = setTimeout(savePlace, 500);
+  drawFoot(f);
+}
+function minutesLeft(f) {
+  const m = Math.ceil((ch.words * (1 - f)) / WPM);
+  return m <= 1 ? 'About a minute left in chapter' : `${m} min left in chapter`;
+}
+function drawFoot(f) {
+  const i = reader.info(), pct = `${Math.round(progress(book) * 100)}%`;
+  $('foot').textContent = { none: '', time: f >= 1 ? 'End of chapter' : minutesLeft(f), page: i.scroll ? pct : `${i.page + 1} of ${i.pages}`, percent: pct }[S.footer] ?? '';
+  $('foot').hidden = i.scroll;
+  $('barTitle').textContent = nameOf(book, ch);
+  const s = $('scrub');
+  s.max = i.scroll ? 1000 : Math.max(1, i.pages - 1);
+  s.disabled = !i.scroll && i.pages < 2;
+  s.value = i.scroll ? f * 1000 : i.page;
+  s.setAttribute('aria-valuetext', i.scroll ? `${Math.round(f * 100)}% of chapter` : `Page ${i.page + 1} of ${i.pages}`);
+  $('where').textContent = i.scroll ? `${Math.round(f * 100)}% of this chapter, ${pct} of the book` : `Page ${i.page + 1} of ${i.pages}, ${pct} of the book`;
+}
+function menu(on) { $('topbar').hidden = $('botbar').hidden = !on; if (on) $('tip').hidden = true; }
+const menuOpen = () => !$('topbar').hidden;
+function home() {
+  token++;
+  savePlace();
+  book = ch = null;
+  $('reader').hidden = true; $('shelf').hidden = false; document.body.classList.add('home');
+  lock?.release().catch(() => {}); lock = null;
+  drawShelf();
+  window.scrollTo(0, 0);
+}
+function contents() {
+  const b = book;
+  openSheet('', 'Contents', [h('ul', { class: 'list' }, b.chapters.map((c) => h('li', { class: c === ch ? 'now' : '' },
+    h('button', { class: 'go', 'aria-current': c === ch ? 'true' : null, onclick: () => { sheet.close(); menu(false); show(c, null); } }, h('b', {}, nameOf(b, c)), c.title && c.subtitle && h('small', {}, c.subtitle)))))]);
+  sheet.querySelector('.now')?.scrollIntoView({ block: 'center' });
+}
+let lock = null;
+async function keepAwake() {
+  if (!S.awake || !book || document.hidden || !navigator.wakeLock) return;
+  try {
+    const l = await navigator.wakeLock.request('screen');
+    if (!book || !S.awake) l.release(); else lock = l;
+  } catch { /* low battery or not supported: the phone sleeps as usual */ }
+}
+
+// ---------- look ----------
+let lookT;
+function change(part, rebuild = true) {
+  Object.assign(S, part);
+  applyTheme(S);
+  store.setKV('settings', { ...S }).catch(() => {});
+  if (rebuild && book && ch) { clearTimeout(lookT); lookT = setTimeout(() => { if (book && ch) reader.redraw(ch, S); }, 40); }
+}
+function lookSheet() {
+  if (menuOpen()) menu(false);
+  const keep = sheet.open && sheet.classList.contains('look') ? sheet.scrollTop : 0;
+  const pick = (key, options, rebuild = true, after = false) => {
+    const box = h('div', { class: 'opt' });
+    for (const [v, label, style] of options) {
+      const btn = h('button', { 'aria-pressed': String(S[key] === v), onclick: () => {
+        change({ [key]: v }, rebuild);
+        for (const x of box.children) x.setAttribute('aria-pressed', String(x === btn));
+        if (after) lookSheet();
+      } }, label);
+      if (style) Object.assign(btn.style, style);
+      box.append(btn);
+    }
+    return box;
+  };
+  const slide = (label, key, min, max, step, rebuild = true) => h('label', { class: 'row' }, label, h('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(S[key]), oninput: (e) => change({ [key]: +e.target.value }, rebuild) }));
+  const flip = (label, key, rebuild, then) => h('label', { class: 'row' }, label, h('input', { type: 'checkbox', checked: S[key], onchange: (e) => { change({ [key]: e.target.checked }, rebuild); then?.(); } }));
+  const sec = (title, ...kids) => h('section', { class: 'sec' }, h('h3', {}, title), ...kids);
+  const themes = (slot) => h('div', {}, pick(slot, Object.keys(THEMES).map((id) => { const t = themeColours(S, id); return [id, THEMES[id].name, { background: t.bg, color: t.ink }]; }), false, true));
+  const own = S[themeSlot(S)] === 'custom';
+  const colour = (label, key) => h('label', { class: 'row' }, label, h('input', { type: 'color', value: S[key], oninput: (e) => change({ [key]: e.target.value }, false) }));
+  const all = [...PRESETS, ...presets];
+  openSheet('look', book ? 'Text and colours' : 'Settings', [
+    h('div', { class: 'opt' }, all.map((p) => h('button', { onclick: () => { change({ ...p.s }); lookSheet(); toast(`${p.name} is on`); } }, p.name)),
+      h('button', { onclick: savePreset }, 'Save this look'), presets.length ? h('button', { onclick: removePreset }, 'Remove a look') : null),
+    sec('Colours',
+      flip('Follow my phone’s light and dark mode', 'auto', false, lookSheet),
+      ...(S.auto ? [h('span', { class: 'lab' }, 'In light mode'), themes('day'), h('span', { class: 'lab' }, 'In dark mode'), themes('night')] : [themes('day')]),
+      own && colour('My page colour', 'customBg'), own && colour('My text colour', 'customInk'),
+      slide('Dim further', 'dim', 0, 70, 1, false), slide('Warmth', 'warm', 0, 100, 1, false)),
+    sec('Text',
+      pick('font', Object.entries(FONTS).map(([id, [name, css]]) => [id, name, { fontFamily: css }])),
+      slide('Size', 'size', 14, 36, 1), slide('Line spacing', 'line', 1.2, 2.2, 0.05), slide('Side margins', 'margin', 12, 72, 2), slide('Letter spacing', 'spacing', 0, 8, 1)),
+    sec('Paragraphs',
+      pick('para', [['indent', 'Indented'], ['spaced', 'Spaced apart'], ['written', 'As I wrote them']]),
+      flip('Straight right edge', 'justify'), flip('Hyphenate long words', 'hyphens')),
+    sec('Reading',
+      pick('mode', [['pages', 'Turn pages'], ['scroll', 'Scroll']], true, true),
+      S.mode === 'pages' && h('span', { class: 'lab' }, 'Page turn'), S.mode === 'pages' && pick('turn', [['slide', 'Slide'], ['fade', 'Fade'], ['none', 'Instant']], true),
+      S.mode === 'pages' && h('span', { class: 'lab' }, 'At the bottom of the page'), S.mode === 'pages' && pick('footer', [['none', 'Nothing'], ['time', 'Time left'], ['page', 'Page'], ['percent', 'Percent']]),
+      navigator.wakeLock && flip('Keep the screen on while reading', 'awake', false, () => (S.awake ? keepAwake() : lock?.release().catch(() => {})))),
+    !book && backupPart(),
+  ]);
+  sheet.scrollTop = keep;
+}
+function savePreset() {
+  const name = h('input', { type: 'text', maxlength: '24', value: '' });
+  ask.replaceChildren(h('label', { class: 'field' }, h('span', {}, 'Name this look'), name),
+    h('button', { class: 'btn', onclick: async () => {
+      const n = name.value.trim();
+      if (!n) return name.focus();
+      const next = [...presets.filter((p) => p.name !== n), { name: n, s: { ...S } }];
+      if (await tryTo(() => store.setKV('presets', next))) { presets = next; ask.close(); lookSheet(); }
+    } }, 'Save look'), h('button', { class: 'btn soft', onclick: () => ask.close() }, 'Cancel'));
+  ask.onclose = null;
+  ask.showModal();
+}
+function removePreset() {
+  ask.replaceChildren(h('p', {}, 'Which look should go?'), ...presets.map((p) => h('button', { class: 'btn soft', onclick: async () => {
+    const next = presets.filter((x) => x !== p);
+    if (await tryTo(() => store.setKV('presets', next))) { presets = next; ask.close(); lookSheet(); }
+  } }, `Remove ${p.name}`)), h('button', { class: 'btn', onclick: () => ask.close() }, 'Keep them all'));
+  ask.onclose = null;
+  ask.showModal();
+}
+
+// ---------- backup ----------
+function backupPart() {
+  ready = null;
+  const changed = books.some((b) => (b.changed || 0) > lastBackup);
+  const when = lastBackup ? `Last backup: ${new Date(lastBackup).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.${changed ? ' Your books have changed since.' : ''}` : 'You haven’t backed up yet.';
+  const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: () => { const f = file.files[0]; file.value = ''; if (f) restore(f); } });
+  return h('section', { class: 'sec' }, h('h3', {}, 'Backup'),
+    h('p', { class: 'note' }, `Your books are stored only on this device. Deleting the app deletes them, so keep a backup in Files. ${when}`),
+    books.length ? h('button', { class: 'btn', onclick: backup }, 'Back up') : null,
+    h('button', { class: 'btn soft', onclick: () => file.click() }, 'Restore a backup'), file,
+    h('p', { class: 'note' }, `Poss Reader ${VERSION}. Nothing you add is sent anywhere.`));
+}
+let ready = null;
+async function backup(e) {
+  const btn = e.currentTarget;
+  // iPhones only allow sharing straight after a tap, so a slow first go asks for a second tap.
+  if (!ready) {
+    btn.disabled = true; btn.textContent = 'Preparing…';
+    try {
+      const texts = {};
+      for (const b of books) for (const c of b.chapters) texts[c.id] = await store.getText(c.id);
+      const json = JSON.stringify({ app: 'poss-reader', format: 1, made: Date.now(), settings: S, presets, books, texts });
+      const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      ready = new File([json], `Poss Reader backup ${day}.json`, { type: 'application/json' });
+    } catch { toast('The backup couldn’t be made. Close the app, open it again and retry.', 5000); }
+    btn.disabled = false; btn.textContent = 'Back up';
+    if (!ready) return;
+  }
+  const f = ready;
+  try {
+    if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer: coarse)').matches) await navigator.share({ files: [f] });
+    else {
+      const url = URL.createObjectURL(f);
+      h('a', { href: url, download: f.name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+  } catch (err) {
+    if (err?.name === 'NotAllowedError') { btn.textContent = 'Save the backup'; return; }
+    ready = null;
+    if (err?.name !== 'AbortError') toast('The backup couldn’t be saved. Try again.');
+    return;
+  }
+  ready = null;
+  lastBackup = Date.now();
+  store.setKV('backup', lastBackup).catch(() => {});
+  lookSheet();
+  toast('Backup made');
+}
+const str = (v, n = 300) => (typeof v === 'string' ? v.slice(0, n) : '');
+function checkBackup(d) {
+  if (d?.app !== 'poss-reader' || d.format !== 1 || !Array.isArray(d.books) || !d.texts) throw new Error('not a backup');
+  return d.books.map((b) => {
+    const chapters = b.chapters.map((c) => {
+      const blocks = d.texts[c.id];
+      if (!Array.isArray(blocks)) throw new Error('missing chapter');
+      const good = blocks.map((x) => (x.t === 'p' ? { ...x, r: x.r.map((r) => [String(r[0]), String(r[1])]) } : { t: x.t === 'rule' ? 'rule' : 'blank' }));
+      return { meta: { id: String(c.id), title: str(c.title), subtitle: str(c.subtitle), words: wordsIn(good) }, blocks: good };
+    });
+    const p = b.place;
+    return {
+      book: {
+        id: String(b.id), title: str(b.title) || 'Untitled', author: str(b.author), cover: /^data:image\/jpeg;base64,/.test(b.cover) ? b.cover : null,
+        added: +b.added || Date.now(), readAt: +b.readAt || 0, changed: +b.changed || 0, chapters: chapters.map((c) => c.meta),
+        place: p ? { ch: String(p.ch), p: +p.p || 0, o: +p.o || 0, f: Math.min(1, Math.max(0, +p.f || 0)) } : null,
+      },
+      texts: chapters.map((c) => ({ id: c.meta.id, blocks: c.blocks })),
+    };
+  });
+}
+async function restore(file) {
+  let d, got;
+  try { d = JSON.parse(await file.text()); got = checkBackup(d); } catch { toast('That isn’t a Poss Reader backup, or it’s damaged.', 4000); return; }
+  const same = got.filter((g) => books.some((b) => b.id === g.book.id));
+  const names = same.map((g) => `“${g.book.title}”`).join(', ');
+  if (same.length && !(await confirmAsk(`This replaces ${names} on this device with the version in the backup.`, 'Restore backup'))) return;
+  const ok = await tryTo(async () => {
+    for (const g of got) {
+      const old = books.find((b) => b.id === g.book.id);
+      const gone = old ? old.chapters.map((c) => c.id).filter((id) => !g.texts.some((t) => t.id === id)) : [];
+      await store.saveBook(g.book, g.texts, gone);
+      books = [...books.filter((b) => b.id !== g.book.id), g.book];
+    }
+    const names = new Set(presets.map((p) => p.name));
+    presets = [...presets, ...(Array.isArray(d.presets) ? d.presets : []).filter((p) => p?.name && !names.has(p.name)).map((p) => ({ name: str(p.name, 24), s: tidySettings(p.s) }))];
+    await store.setKV('presets', presets);
+    change(tidySettings(d.settings), false);
+  });
+  if (ok) { sheet.close(); drawShelf(); toast(got.length === 1 ? 'Book restored' : `${got.length} books restored`); }
+}
+
+// ---------- start ----------
+reader.initReader({ moved, edge, menuOpen, middle: () => menu(!menuOpen()), nextName: () => { const n = book?.chapters[book.chapters.indexOf(ch) + 1]; return n ? nameOf(book, n) : ''; } });
+$('homeLook').onclick = lookSheet;
+$('toLook').onclick = lookSheet;
+$('toContents').onclick = contents;
+$('toShelf').onclick = home;
+$('scrub').oninput = (e) => reader.jump(reader.info().scroll ? e.target.value / 1000 : +e.target.value);
+document.addEventListener('keydown', (e) => {
+  if (!book || sheet.open || ask.open || e.metaKey || e.ctrlKey || e.altKey) return;
+  const onControl = e.target.closest?.('button,input');
+  if (e.key === 'Escape') { if (menuOpen()) menu(false); else menu(true); return; }
+  if (e.target.id === 'scrub' || (onControl && (e.key === ' ' || e.key === 'Enter'))) return;
+  if (['ArrowRight', 'PageDown'].includes(e.key) || (e.key === ' ' && !e.shiftKey)) { e.preventDefault(); reader.turn(1); }
+  else if (['ArrowLeft', 'PageUp'].includes(e.key) || e.key === ' ') { e.preventDefault(); reader.turn(-1); }
+  else if (e.key === 'Enter') menu(!menuOpen());
+});
+let rt;
+addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (book && ch) reader.resize(); }, 120); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (book) savePlace(); } else keepAwake(); });
+addEventListener('pagehide', () => { if (book) savePlace(); });
+onSystemChange(() => applyTheme(S));
+
+(async () => {
+  applyTheme(S);
+  try {
+    const [b, s, p, l] = await Promise.all([store.allBooks(), store.getKV('settings'), store.getKV('presets'), store.getKV('backup')]);
+    books = b; S = tidySettings(s); presets = p || []; lastBackup = l || 0;
+  } catch (e) {
+    console.error(e);
+    $('books').replaceChildren(h('div', { class: 'none' }, h('h2', {}, 'Your shelf couldn’t be opened'), h('p', {}, 'Close the app fully and open it again. Private browsing can also cause this.')));
+    return;
+  }
+  applyTheme(S);
+  drawShelf();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();

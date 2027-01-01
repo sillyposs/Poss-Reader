@@ -1,0 +1,74 @@
+// Themes, fonts and reading settings.
+export const THEMES = {
+  paper: { name: 'Paper', bg: '#f1ecdd', ink: '#35332a', mute: '#6a6553', acc: '#44634c' },
+  sepia: { name: 'Sepia', bg: '#e6d5b4', ink: '#45341f', mute: '#6a5636', acc: '#70471f' },
+  stone: { name: 'Stone', bg: '#d9dad6', ink: '#2f3331', mute: '#565b58', acc: '#36575e' },
+  sage: { name: 'Sage', bg: '#d3ddcd', ink: '#28342a', mute: '#4f5f4a', acc: '#335a3b' },
+  dusk: { name: 'Dusk', bg: '#25292b', ink: '#c3c4bc', mute: '#929894', acc: '#9dbda6' },
+  ember: { name: 'Ember', bg: '#17110b', ink: '#c98f4e', mute: '#9c7446', acc: '#d9a05e' },
+  black: { name: 'Black', bg: '#000000', ink: '#a9a69c', mute: '#7f7d75', acc: '#8fb59b' },
+  custom: { name: 'My own' },
+};
+export const FONTS = {
+  literata: ['Literata', '"Literata",Georgia,serif'],
+  iowan: ['Iowan', '"Iowan Old Style","Palatino Linotype",Palatino,serif'],
+  charter: ['Charter', 'Charter,"Bitstream Charter",Cambria,serif'],
+  georgia: ['Georgia', 'Georgia,serif'],
+  baskerville: ['Baskerville', 'Baskerville,"Libre Baskerville",Georgia,serif'],
+  times: ['Times', '"Times New Roman",Times,serif'],
+  avenir: ['Avenir', '"Avenir Next",Avenir,"Segoe UI",sans-serif'],
+  atkinson: ['Atkinson', '"Atkinson",Verdana,sans-serif'],
+};
+export const DEFAULTS = {
+  auto: true, day: 'paper', night: 'dusk', dim: 0, warm: 0, customBg: '#dfe4ea', customInk: '#2b3440',
+  font: 'literata', size: 20, line: 1.6, margin: 28, spacing: 0,
+  para: 'indent', justify: false, hyphens: false,
+  mode: 'pages', turn: 'slide', footer: 'none', awake: true,
+};
+export const PRESETS = [
+  { name: 'Daytime', s: { ...DEFAULTS, auto: false, day: 'paper' } },
+  { name: 'Bedtime', s: { ...DEFAULTS, auto: false, day: 'ember', size: 22, line: 1.7, turn: 'fade', dim: 15 } },
+];
+
+/** Keeps only known settings with sensible values, for restored backups. */
+export function tidySettings(s) {
+  const out = { ...DEFAULTS };
+  for (const k in DEFAULTS) if (s && typeof s[k] === typeof DEFAULTS[k]) out[k] = s[k];
+  const num = (k, a, z) => { out[k] = Number.isFinite(out[k]) ? Math.min(z, Math.max(a, out[k])) : DEFAULTS[k]; };
+  num('size', 14, 36); num('line', 1.2, 2.2); num('margin', 12, 72); num('spacing', 0, 8); num('dim', 0, 70); num('warm', 0, 100);
+  if (!THEMES[out.day]) out.day = DEFAULTS.day;
+  if (!THEMES[out.night]) out.night = DEFAULTS.night;
+  if (!FONTS[out.font]) out.font = DEFAULTS.font;
+  for (const k of ['customBg', 'customInk']) if (!/^#[0-9a-f]{6}$/i.test(out[k])) out[k] = DEFAULTS[k];
+  return out;
+}
+
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const hex = (c) => '#' + c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const light = (c) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+const dark = matchMedia('(prefers-color-scheme: dark)');
+
+export const themeSlot = (s) => (s.auto && dark.matches ? 'night' : 'day');
+export const onSystemChange = (fn) => dark.addEventListener('change', fn);
+export function themeColours(s, id) {
+  if (id !== 'custom') return THEMES[id];
+  const bg = rgb(s.customBg), ink = rgb(s.customInk);
+  return { bg: s.customBg, ink: s.customInk, mute: hex(mix(ink, bg, 0.25)), acc: s.customInk };
+}
+
+/** Dimming and warmth change the colours themselves, so they reach every part of the app. */
+export function applyTheme(s) {
+  const t = themeColours(s, s[themeSlot(s)]);
+  const k = 1 - s.dim / 100, w = s.warm / 100;
+  const shade = (h) => rgb(h).map((v, i) => v * k * (1 - w * [0, 0.16, 0.48][i]));
+  const bg = shade(t.bg), ink = shade(t.ink), acc = shade(t.acc);
+  const isDark = light(rgb(t.bg)) < 0.4;
+  const set = (n, v) => document.documentElement.style.setProperty(n, v);
+  set('--bg', hex(bg)); set('--ink', hex(ink)); set('--mute', hex(shade(t.mute))); set('--acc', hex(acc));
+  set('--raise', hex(isDark ? mix(bg, ink, 0.09) : mix(bg, [255 * k, 255 * k * (1 - w * 0.16), 255 * k * (1 - w * 0.48)], 0.45)));
+  set('--line', hex(mix(bg, ink, 0.2)));
+  set('--cover', `brightness(${(isDark ? 0.82 : 1) * k}) sepia(${w * 0.35})`);
+  document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+  document.querySelector('meta[name=theme-color]').content = hex(bg);
+}
