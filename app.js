@@ -5,7 +5,7 @@ import * as store from './store.js';
 import { THEMES, FONTS, DEFAULTS, PRESETS, tidySettings, applyTheme, themeColours, themeSlot, onSystemChange, tintEdges } from './look.js';
 import * as reader from './reader.js';
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.3.1';
 const WPM = 240;
 const $ = (id) => document.getElementById(id);
 const sheet = $('sheet'), ask = $('ask'), toastEl = $('toast');
@@ -92,6 +92,7 @@ function progress(b) {
 const nameOf = (b, c) => c.title || c.subtitle || `Chapter ${b.chapters.indexOf(c) + 1}`;
 
 const PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const pencil = () => { const i = h('i', { class: 'pen' }); i.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16.500 4a2 2 0 0 1 3 0l.5.5a2 2 0 0 1 0 3L8.500 19z"/></svg>'; return i; };
 function statusOf(b) {
   const p = progress(b), cur = b.chapters.find((c) => c.id === b.place?.ch);
   return !b.chapters.length ? 'Empty' : p >= 1 ? 'Finished' : cur && b.readAt ? nameOf(b, cur) : 'Not started';
@@ -134,7 +135,7 @@ function drawShelf() {
       Object.assign(stand.style, grid);
       tier(stand, row.filter(Boolean).map((b) => {
         const bar = h('i'); bar.style.width = `${Math.round(progress(b) * 100)}%`;
-        return h('button', { class: 'edit', 'aria-label': `Edit ${b.title}. ${statusOf(b)}`, onclick: () => bookSheet(b) }, h('span', { class: 'tag' }, h('b', {}, statusOf(b)), h('span', { class: 'prog' }, bar)));
+        return h('button', { class: 'edit', 'aria-label': `Edit ${b.title}. ${statusOf(b)}`, onclick: () => bookSheet(b) }, h('span', { class: 'tag' }, h('span', { class: 'tagrow' }, h('b', {}, statusOf(b)), pencil()), h('span', { class: 'prog' }, bar)));
       }), bookH + 30);
     }
   }
@@ -512,7 +513,8 @@ function home() {
 }
 function contents() {
   const b = book;
-  openSheet('', 'Contents', [h('button', { class: 'btn soft', onclick: () => marksSheet(b) }, b.flags?.length ? `Marked words (${b.flags.length})` : 'Marked words'), h('ul', { class: 'list' }, b.chapters.map((c) => h('li', { class: c === ch ? 'now' : '' },
+  openSheet('', 'Contents', [h('button', { class: 'btn soft', onclick: () => marksSheet(b) }, b.flags?.length ? `Marked words (${b.flags.length})` : 'Marked words'),
+    h('button', { class: 'btn soft', onclick: () => { home(); bookSheet(b); } }, 'Edit book or add chapters'), h('ul', { class: 'list' }, b.chapters.map((c) => h('li', { class: c === ch ? 'now' : '' },
     h('button', { class: 'go', 'aria-current': c === ch ? 'true' : null, onclick: () => { sheet.close(); menu(false); show(c, null); } }, h('b', {}, nameOf(b, c)), c.title && c.subtitle && h('small', {}, c.subtitle)))))]);
   sheet.querySelector('.now')?.scrollIntoView({ block: 'center' });
 }

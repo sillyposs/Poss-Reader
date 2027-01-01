@@ -51,6 +51,10 @@ html.home,html.home body{background:var(--home)}
 .edit{display:grid;place-items:center;height:45px;min-width:0;width:100%}
 .tag{display:flex;flex-direction:column;justify-content:center;gap:3px;width:100%;height:40px;padding:2px 6px 4px;background:var(--plate);color:var(--plateink);border-radius:3px;box-shadow:inset 0 0 0 1px var(--plateline),inset 0 1px 3px rgb(0 0 0/.3),0 1px 0 rgb(255 255 255/.07)}
 .tag b{font:500 11.5px/1.16 var(--book);padding-bottom:1px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;text-align:center;overflow-wrap:anywhere;margin:auto 0}
+.tagrow{flex:1;min-height:0;display:flex;align-items:center;gap:4px}
+.tagrow b{flex:1;min-width:0}
+.pen{flex:none;opacity:.85}
+.pen svg{width:14px;height:14px;stroke-width:2}
 .prog{flex:none;height:4px;border-radius:2px;background:var(--track);overflow:hidden}
 .prog i{display:block;height:100%;border-radius:2px;background:var(--fill)}
 .open{display:block;position:relative;width:100%;border-radius:3px;transition:transform .16s}
