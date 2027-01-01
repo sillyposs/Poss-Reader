@@ -5,7 +5,7 @@ import * as store from './store.js';
 import { THEMES, FONTS, DEFAULTS, PRESETS, tidySettings, applyTheme, themeColours, themeSlot, onSystemChange } from './look.js';
 import * as reader from './reader.js';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
 const WPM = 240;
 const $ = (id) => document.getElementById(id);
 const sheet = $('sheet'), ask = $('ask'), toastEl = $('toast');

@@ -1,9 +1,9 @@
 // Lets Poss Reader open with no signal. Change VERSION whenever any file changes,
 // or phones will keep showing the old one.
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const CACHE = `poss-reader-${VERSION}`;
 const FILES = ['./', 'style.css', 'app.js', 'reader.js', 'book.js', 'look.js', 'store.js', 'paste.js', 'manifest.webmanifest',
-  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
+  'icons/poss-180.png', 'icons/poss-192.png', 'icons/poss-512.png',
   'fonts/literata.woff2', 'fonts/literata-italic.woff2',
   'fonts/atkinson-400-normal.woff2', 'fonts/atkinson-400-italic.woff2', 'fonts/atkinson-700-normal.woff2', 'fonts/atkinson-700-italic.woff2'];
 self.addEventListener('install', (e) => {
