@@ -2,10 +2,10 @@
 import { importClipboard, fromPasteEvent, fromClipboardButton } from './paste.js';
 import { toBlocks, takeTitle, splitChapters, wordsIn, moveFlags } from './book.js';
 import * as store from './store.js';
-import { THEMES, FONTS, DEFAULTS, PRESETS, tidySettings, applyTheme, themeColours, themeSlot, onSystemChange } from './look.js';
+import { THEMES, FONTS, DEFAULTS, PRESETS, tidySettings, applyTheme, themeColours, themeSlot, onSystemChange, tintEdges } from './look.js';
 import * as reader from './reader.js';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 const WPM = 240;
 const $ = (id) => document.getElementById(id);
 const sheet = $('sheet'), ask = $('ask'), toastEl = $('toast');
@@ -98,10 +98,14 @@ function statusOf(b) {
 }
 /** A bookcase that fills the screen: books on the top shelves, bare shelves below. */
 function drawShelf() {
-  const W = document.documentElement.clientWidth, H = window.innerHeight;
+  const W = document.documentElement.clientWidth;
+  // Installed on an iPhone, the page can be told it's shorter than the screen, which leaves a bare strip at the bottom.
+  const full = navigator.standalone ? (W > window.innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : 0;
+  const H = Math.max(window.innerHeight, full);
+  $('shelf').style.minHeight = `${H}px`;
   const n = books.length, slots = n + 1;
   const cols = W < 600 ? (slots <= 2 ? 2 : 3) : Math.max(3, Math.min(7, Math.floor((W - 60) / 178)));
-  const side = W < 600 ? (cols === 2 ? 34 : 24) : 48, gap = W < 600 ? (cols === 2 ? 30 : 17) : 34;
+  const side = W < 600 ? (cols === 2 ? 36 : 28) : 52, gap = W < 600 ? (cols === 2 ? 28 : 15) : 34;
   const w = Math.min(150, Math.floor((W - 2 * side - (cols - 1) * gap) / cols));
   const grid = { gridTemplateColumns: `repeat(${cols}, ${w}px)`, columnGap: `${gap}px` };
   const bookH = Math.round(w * 1.6);
@@ -130,7 +134,7 @@ function drawShelf() {
       Object.assign(stand.style, grid);
       tier(stand, row.filter(Boolean).map((b) => {
         const bar = h('i'); bar.style.width = `${Math.round(progress(b) * 100)}%`;
-        return h('button', { class: 'edit', 'aria-label': `Edit ${b.title}. ${statusOf(b)}`, onclick: () => bookSheet(b) }, h('span', { class: 'prog' }, bar), h('span', {}, statusOf(b)));
+        return h('button', { class: 'edit', 'aria-label': `Edit ${b.title}. ${statusOf(b)}`, onclick: () => bookSheet(b) }, h('span', { class: 'tag' }, h('b', {}, statusOf(b)), h('span', { class: 'prog' }, bar)));
       }), bookH + 30);
     }
   }
@@ -333,7 +337,7 @@ async function read(b, c, at) {
   book = b;
   toastEl.classList.remove('on');
   const target = c || b.chapters.find((x) => x.id === b.place?.ch) || b.chapters[0];
-  $('shelf').hidden = true; $('reader').hidden = false; document.body.classList.remove('home');
+  $('shelf').hidden = true; $('reader').hidden = false; document.body.classList.remove('home'); tintEdges();
   menu(false);
   keepAwake();
   await show(target, at || (!c && b.place) || null);
@@ -475,7 +479,7 @@ function home() {
   savePlace();
   flagBar(null);
   book = ch = null;
-  $('reader').hidden = true; $('shelf').hidden = false; document.body.classList.add('home');
+  $('reader').hidden = true; $('shelf').hidden = false; document.body.classList.add('home'); tintEdges();
   lock?.release().catch(() => {}); lock = null;
   drawShelf();
   window.scrollTo(0, 0);

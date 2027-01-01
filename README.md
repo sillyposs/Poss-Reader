@@ -19,6 +19,7 @@ A calm, full-screen reader for your own book. Add it to your iPhone Home Screen 
 | `look.js` | Themes, fonts, settings |
 | `store.js` | Saving on the device |
 | `paste.js` | Paste engine shared with Curly Quotes (built file) |
+| `wood/` | The bookcase pictures, rendered in Blender by `tools/shelf.py` |
 | `sw.js` | Offline use. Change `VERSION` here, and in `app.js`, with every update |
 
 There is nothing to build: GitHub Pages serves these files as they are.

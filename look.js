@@ -1,4 +1,5 @@
 // Themes, fonts and reading settings.
+let home = '#543726', page = '#f1ecdd';
 export const THEMES = {
   paper: { name: 'Paper', bg: '#f1ecdd', ink: '#35332a', mute: '#6a6553', acc: '#44634c' },
   sepia: { name: 'Sepia', bg: '#e6d5b4', ink: '#45341f', mute: '#6a5636', acc: '#70471f' },
@@ -73,12 +74,25 @@ export function applyTheme(s) {
   set('--line', hex(mix(bg, ink, 0.2)));
   set('--cover', `brightness(${(isDark ? 0.82 : 1) * k}) sepia(${w * 0.35})`);
   set('--flag', hex(mix(bg, isDark ? acc : shade('#d9a036'), isDark ? 0.34 : 0.5)));
-  // The bookcase
-  const wood = { oak: '#c39f6e', walnut: '#4b3526', painted: hex(mix(rgb(t.bg), rgb(t.ink), isDark ? 0.1 : 0.06)) }[s.shelf === 'match' ? (isDark ? 'walnut' : 'oak') : s.shelf];
-  const w0 = shade(wood), paleWood = light(rgb(wood)) > 0.4, white = [255 * k, 255 * k, 255 * k];
-  set('--wood', hex(w0)); set('--woodhi', hex(mix(w0, white, paleWood ? 0.24 : 0.12)));
-  set('--woodlo', hex(mix(w0, [0, 0, 0], 0.26))); set('--woodback', hex(mix(w0, [0, 0, 0], paleWood ? 0.13 : 0.36)));
-  set('--woodink', hex(paleWood ? shade('#2c1d0e') : shade('#e6d3b6')));
+  // The bookcase. Dimming and warmth are laid over the wood pictures, as they are over covers.
+  const wood = s.shelf === 'match' ? (isDark ? 'walnut' : 'oak') : s.shelf;
+  const paint = wood === 'painted' ? mix(rgb(t.bg), isDark ? [150, 155, 158] : [255, 255, 255], 0.3) : [255, 255, 255];
+  const tone = { walnut: [84, 55, 38], oak: [190, 143, 92], painted: paint.map((v) => v * 0.8) }[wood];
+  const paleWood = light(tone) > 0.4;
+  document.documentElement.dataset.wood = wood;
+  set('--paint', hex(paint));
+  set('--home', home = hex(shade(hex(tone))));
+  set('--woodf', `brightness(${(isDark && wood !== 'painted' ? 0.86 : 1) * k}) sepia(${w * 0.35})`);
+  set('--woodink', hex(shade(paleWood ? '#2a1a0c' : '#ecdcc2')));
+  set('--engrave', paleWood ? '0 1px 0 rgb(255 255 255/.35)' : '0 -1px 0 rgb(0 0 0/.6),0 1px 2px rgb(0 0 0/.5)');
+  set('--tag', hex(shade(isDark ? '#cdbf9f' : '#f0e6cd'))); set('--tagink', hex(shade('#2f2114')));
+  set('--brass1', hex(shade('#d9b568'))); set('--brass2', hex(shade('#8d6526')));
   document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
-  document.querySelector('meta[name=theme-color]').content = hex(bg);
+  page = hex(bg);
+  tintEdges();
+}
+/** The strips behind the clock and at the foot of the screen take the colour of whatever is showing. */
+export function tintEdges(onShelf = document.body.classList.contains('home')) {
+  document.documentElement.classList.toggle('home', onShelf);
+  document.querySelector('meta[name=theme-color]').content = onShelf ? home : page;
 }
