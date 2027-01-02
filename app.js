@@ -6,7 +6,7 @@ import { THEMES, FONTS, DEFAULTS, PRESETS, tidySettings, applyTheme, themeColour
 import * as reader from './reader.js';
 import { howToInstall, watchInstall, install } from './install.js';
 
-export const VERSION = '1.4.0';
+export const VERSION = '1.4.1';
 const WPM = 240;
 const $ = (id) => document.getElementById(id);
 const sheet = $('sheet'), ask = $('ask'), toastEl = $('toast');
@@ -536,6 +536,7 @@ function home() {
   lock?.release().catch(() => {}); lock = null;
   drawShelf();
   window.scrollTo(0, 0);
+  setTimeout(refresh, 300);
 }
 function contents() {
   const b = book;
@@ -726,6 +727,32 @@ async function restore(file) {
   if (ok) { sheet.close(); drawShelf(); toast(got.length === 1 ? 'Book restored' : `${got.length} books restored`); }
 }
 
+// ---------- updates ----------
+let newer = false;
+/** Shows a new version as soon as it's ready, but never in the middle of reading, adding or editing. */
+function refresh() {
+  if (newer && !book && !sheet.open && !ask.open) { newer = false; location.reload(); }
+}
+async function keepUpToDate() {
+  const sw = navigator.serviceWorker;
+  if (!sw) return;
+  const had = !!sw.controller;
+  let first = !had;
+  sw.addEventListener('controllerchange', () => {
+    if (first) { first = false; return; } // the very first visit, which is already up to date
+    newer = true; refresh();
+  });
+  sheet.addEventListener('close', () => setTimeout(refresh, 300));
+  ask.addEventListener('close', () => setTimeout(refresh, 300));
+  try {
+    const reg = await sw.register('sw.js', { updateViaCache: 'none' });
+    reg.update().catch(() => {}); // some browsers put this check off for a while
+    // An app left open in the background checks again when it's brought back.
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    (await sw.ready).active?.postMessage('save-big');
+  } catch { /* works as an ordinary page */ }
+}
+
 // ---------- start ----------
 reader.initReader({ moved, edge, held, menuUp: menuOpen, menuOpen: () => menuOpen() || !$('flagbar').hidden, middle, nextName: () => { const n = book?.chapters[book.chapters.indexOf(ch) + 1]; return n ? nameOf(book, n) : ''; } });
 $('homeLook').onclick = lookSheet;
@@ -764,5 +791,5 @@ watchInstall(() => { if (started && !$('shelf').hidden) drawShelf(); });
   applyTheme(S);
   started = true;
   drawShelf();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  keepUpToDate();
 })();
