@@ -1,6 +1,6 @@
 // Lets Poss Reader open with no signal. Change VERSION whenever any file changes,
 // or phones will keep showing the old one.
-const VERSION = '1.4.1';
+const VERSION = '1.4.2';
 const CACHE = `poss-reader-${VERSION}`;
 // The app itself: small, and fetched afresh for each version.
 const APP = ['./', 'style.css', 'app.js', 'reader.js', 'book.js', 'look.js', 'store.js', 'install.js', 'paste.js', 'files.js', 'manifest.webmanifest'];

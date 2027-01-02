@@ -10,9 +10,22 @@ export function installKind(ua, touchPoints, canPrompt) {
 }
 
 let offer = null, done = false;
-const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+/**
+ * Whether this is the installed app. A link tapped inside another installed app,
+ * such as Curly Quotes, opens in a small browser window that claims to be one
+ * too, so that claim is checked: the window was sent here by another site, and
+ * on iPhones its toolbars take up far more room than the clock does.
+ */
+export function isApp() {
+  if (navigator.standalone !== true && !matchMedia('(display-mode: standalone)').matches) return false;
+  if (navigator.standalone !== true) return true;
+  try { if (document.referrer && new URL(document.referrer).origin !== location.origin) return false; } catch { /* no usable address */ }
+  const tall = Math.max(screen.width, screen.height);
+  const upright = innerHeight > innerWidth;
+  return !(/iPhone|iPod/.test(navigator.userAgent) && upright && tall - innerHeight > 110);
+}
 /** How to install from here, or 'none' if it's already installed or can't be. */
-export const howToInstall = () => (standalone || done ? 'none' : installKind(navigator.userAgent, navigator.maxTouchPoints || 0, !!offer));
+export const howToInstall = () => (isApp() || done ? 'none' : installKind(navigator.userAgent, navigator.maxTouchPoints || 0, !!offer));
 export function watchInstall(changed) {
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offer = e; changed(); });
   addEventListener('appinstalled', () => { done = true; offer = null; changed(); });

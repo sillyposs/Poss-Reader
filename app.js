@@ -4,9 +4,9 @@ import { toBlocks, takeTitle, splitChapters, wordsIn, moveFlags } from './book.j
 import * as store from './store.js';
 import { THEMES, FONTS, DEFAULTS, PRESETS, tidySettings, applyTheme, themeColours, themeSlot, onSystemChange, tintEdges } from './look.js';
 import * as reader from './reader.js';
-import { howToInstall, watchInstall, install } from './install.js';
+import { isApp, howToInstall, watchInstall, install } from './install.js';
 
-export const VERSION = '1.4.1';
+export const VERSION = '1.4.2';
 const WPM = 240;
 const $ = (id) => document.getElementById(id);
 const sheet = $('sheet'), ask = $('ask'), toastEl = $('toast');
@@ -124,7 +124,7 @@ function installCard() {
 function drawShelf() {
   const W = document.documentElement.clientWidth;
   // Installed on an iPhone, the page can be told it's shorter than the screen, which leaves a bare strip at the bottom.
-  const full = navigator.standalone ? (W > window.innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : 0;
+  const full = navigator.standalone && isApp() ? (W > window.innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : 0;
   const H = Math.max(window.innerHeight, full);
   $('shelf').style.minHeight = `${H}px`;
   const n = books.length, slots = n + 1;
