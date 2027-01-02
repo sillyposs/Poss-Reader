@@ -1,12 +1,12 @@
 // Poss Reader: the shelf, the sheets and the menus.
 import { importClipboard, fromPasteEvent, fromClipboardButton } from './paste.js';
-import { toBlocks, takeTitle, splitChapters, wordsIn, moveFlags } from './book.js';
+import { toBlocks, takeTitle, splitChapters, wordsIn, moveFlags, placeFor, inNumberOrder } from './book.js';
 import * as store from './store.js';
 import { THEMES, FONTS, DEFAULTS, PRESETS, tidySettings, applyTheme, themeColours, themeSlot, onSystemChange, tintEdges } from './look.js';
 import * as reader from './reader.js';
 import { isApp, howToInstall, watchInstall, install } from './install.js';
 
-export const VERSION = '1.4.2';
+export const VERSION = '1.5.0';
 const WPM = 240;
 const $ = (id) => document.getElementById(id);
 const sheet = $('sheet'), ask = $('ask'), toastEl = $('toast');
@@ -232,11 +232,88 @@ function editBook(b) {
     h('button', { class: 'btn', onclick: save }, b ? 'Save' : 'Add book'),
   ], 'Cancel', b ? () => bookSheet(b) : null);
 }
+async function saveOrder(b, list) {
+  const at = Date.now();
+  if (!(await tryTo(() => store.saveBook({ ...b, chapters: list, changed: at })))) return false;
+  b.chapters = list; b.changed = at;
+  return true;
+}
+const GRIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14M5 15h14"/></svg>';
+const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+/** The list of chapters. Each can be opened, or dragged by its handle. */
+function chapterList(b) {
+  const ul = h('ul', { class: 'list chapters' });
+  const move = async (from, to, focus) => {
+    const list = [...b.chapters], [c] = list.splice(from, 1);
+    list.splice(to, 0, c);
+    if (to !== from && (await saveOrder(b, list))) { if (focus) toast(`${nameOf(b, c)} is now ${to + 1} of ${list.length}`); }
+    const y = sheet.scrollTop;
+    bookSheet(b);
+    sheet.scrollTop = y;
+    if (focus) sheet.querySelectorAll('.grip')[to]?.focus();
+  };
+  b.chapters.forEach((c, i) => {
+    const li = h('li');
+    const go = h('button', { class: 'go', onclick: () => chapterSheet(b, c) }, h('span', {}, h('b', {}, nameOf(b, c)), h('small', {}, [c.title && c.subtitle, words(c.words)].filter(Boolean).join(', '))));
+    go.insertAdjacentHTML('beforeend', CHEVRON);
+    const grip = h('button', { class: 'grip', 'aria-label': `Move ${nameOf(b, c)}. Drag, or use the up and down arrow keys.`, onkeydown: (e) => {
+      const to = i + (e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0);
+      if (to === i || to < 0 || to >= b.chapters.length) return;
+      e.preventDefault(); move(i, to, true);
+    } });
+    grip.innerHTML = GRIP;
+    grip.addEventListener('pointerdown', (e) => { if (e.isPrimary && !e.button && b.chapters.length > 1) dragRow(e, ul, li, i, move); });
+    li.append(grip, go);
+    ul.append(li);
+  });
+  return ul;
+}
+/** Carries a row under the finger while the others step aside, scrolling the list near its edges. */
+function dragRow(e, ul, li, from, move) {
+  const grip = e.currentTarget, rows = [...ul.children], boxes = rows.map((r) => ({ top: r.offsetTop, h: r.offsetHeight }));
+  const startY = e.clientY, startScroll = sheet.scrollTop, mine = boxes[from];
+  let y = startY, to = from, live = true;
+  e.preventDefault();
+  grip.setPointerCapture(e.pointerId);
+  ul.classList.add('moving'); li.classList.add('held');
+  const draw = () => {
+    const end = boxes[boxes.length - 1];
+    const dy = Math.max(boxes[0].top - mine.top, Math.min(end.top + end.h - mine.top - mine.h, y - startY + sheet.scrollTop - startScroll));
+    const top = mine.top + dy, bottom = top + mine.h;
+    to = from;
+    boxes.forEach((x, i) => {
+      const mid = x.top + x.h / 2;
+      if (i > from && bottom > mid) to = Math.max(to, i);
+      if (i < from && top < mid) to = Math.min(to, i);
+    });
+    li.style.transform = `translateY(${dy}px)`;
+    rows.forEach((r, i) => { if (r !== li) r.style.transform = i > from && i <= to ? `translateY(${-mine.h}px)` : i < from && i >= to ? `translateY(${mine.h}px)` : ''; });
+  };
+  const roll = () => {
+    if (!live) return;
+    const box = sheet.getBoundingClientRect(), up = box.top + 110 - y, down = y - (Math.min(box.bottom, innerHeight) - 70);
+    if (up > 0) sheet.scrollTop -= Math.min(12, up / 5); else if (down > 0) sheet.scrollTop += Math.min(12, down / 5);
+    draw();
+    requestAnimationFrame(roll);
+  };
+  const stop = (drop) => {
+    if (!live) return;
+    live = false;
+    ul.classList.remove('moving'); li.classList.remove('held');
+    for (const r of rows) r.style.transform = '';
+    if (drop && to !== from) move(from, to);
+  };
+  grip.onpointermove = (ev) => { if (ev.pointerId === e.pointerId) y = ev.clientY; };
+  grip.onpointerup = (ev) => { if (ev.pointerId === e.pointerId) { y = ev.clientY; draw(); stop(true); } };
+  grip.onpointercancel = () => stop(false);
+  roll();
+}
 function bookSheet(b) {
-  const n = b.chapters.length;
+  const n = b.chapters.length, sorted = inNumberOrder(b.chapters);
   openSheet('tall', b.title, [
-    h('p', { class: 'note' }, n ? `${n} ${n === 1 ? 'chapter' : 'chapters'}, ${words(total(b))}. About ${num(Math.max(1, Math.round(total(b) / 275)))} pages as a paperback. Tap a chapter to rename, move, replace or remove it.` : 'No chapters yet. Upload a file or paste in some text to begin.'),
-    h('ul', { class: 'list' }, b.chapters.map((c) => h('li', {}, h('button', { class: 'go', onclick: () => chapterSheet(b, c) }, h('b', {}, nameOf(b, c)), h('small', {}, [c.title && c.subtitle, words(c.words)].filter(Boolean).join(', ')))))),
+    h('p', { class: 'note' }, n ? `${n} ${n === 1 ? 'chapter' : 'chapters'}, ${words(total(b))}. About ${num(Math.max(1, Math.round(total(b) / 275)))} pages as a paperback. ${n > 1 ? 'Tap a chapter to rename it or replace its text, or drag the handle to move it.' : 'Tap the chapter to rename it or replace its text.'}` : 'No chapters yet. Upload a file or paste in some text to begin.'),
+    sorted && h('button', { class: 'btn soft sort', onclick: async () => { if (await saveOrder(b, sorted)) { bookSheet(b); toast('Chapters are in number order'); } } }, 'Put chapters in number order'),
+    chapterList(b),
     h('button', { class: 'btn', onclick: () => pasteSheet(b) }, 'Add a chapter'),
     b.flags?.length ? h('button', { class: 'btn soft', onclick: () => marksSheet(b, () => bookSheet(b)) }, `Marked words (${b.flags.length})`) : null,
     h('button', { class: 'btn soft', onclick: () => editBook(b) }, 'Title and cover'),
@@ -254,17 +331,18 @@ function chapterSheet(b, c) {
   const pos = h('select', {}, b.chapters.map((x, i) => h('option', { value: String(i) }, `${i + 1} of ${b.chapters.length}`)));
   pos.value = String(at);
   openSheet('tall', nameOf(b, c), [
+    h('button', { class: 'btn', onclick: () => pasteSheet(b, c) }, 'Replace the text'),
+    h('p', { class: 'note' }, 'Upload or paste a new version. The chapter keeps its place in the book, and your marked words move with it.'),
     h('label', { class: 'field' }, h('span', {}, 'Title'), title),
     h('label', { class: 'field' }, h('span', {}, 'Second line, if there is one'), sub),
     h('label', { class: 'field' }, h('span', {}, 'Position in the book'), pos),
-    h('button', { class: 'btn', onclick: async () => {
+    h('button', { class: 'btn soft', onclick: async () => {
       const list = b.chapters.filter((x) => x !== c);
       const next = { ...c, title: title.value.trim(), subtitle: sub.value.trim() };
       list.splice(+pos.value, 0, next);
       if (await tryTo(() => store.saveBook({ ...b, chapters: list, changed: Date.now() }))) { b.chapters = list; b.changed = Date.now(); bookSheet(b); }
-    } }, 'Save'),
+    } }, 'Save title and position'),
     h('button', { class: 'btn soft', onclick: () => { sheet.close(); read(b, c); } }, 'Read from here'),
-    h('button', { class: 'btn soft', onclick: () => pasteSheet(b, c) }, 'Replace the text'),
     h('button', { class: 'btn soft', onclick: async () => {
       if (!(await confirmAsk(`Delete “${nameOf(b, c)}” from this device? This can’t be undone.`, 'Delete chapter'))) return;
       const list = b.chapters.filter((x) => x !== c), place = b.place?.ch === c.id ? null : b.place, flags = (b.flags || []).filter((f) => f.ch !== c.id);
@@ -339,10 +417,19 @@ function checkSheet(b, c, blocks, m) {
   if (m.sourceApp === 'plain-text') warn.push('Only plain text arrived, so italics and other formatting are missing. Copy it again from Google Docs to keep them.');
   if (m.notes.some((n) => n.code === 'images')) warn.push('Pictures were left out.');
   const notes = warn.map((w) => h('p', { class: 'note bad' }, w));
-  const save = async (items) => {
+  // New chapters go where their number says, or at the end, unless told otherwise.
+  const where = (title) => {
+    if (c || !b.chapters.length) return null;
+    const sel = h('select', {}, h('option', { value: '0' }, 'At the start'), b.chapters.map((x, i) => h('option', { value: String(i + 1) }, `${i === b.chapters.length - 1 ? 'At the end, after' : 'After'} ${nameOf(b, x)}`)));
+    sel.value = String(placeFor(title, b.chapters));
+    return sel;
+  };
+  const whereField = (sel, many) => sel && h('label', { class: 'field' }, h('span', {}, many ? 'Where they go in the book' : 'Where it goes in the book'), sel);
+  const save = async (items, sel) => {
     const texts = items.map((x) => ({ id: x.id, blocks: x.blocks }));
     const metas = items.map((x) => ({ id: x.id, title: x.title, subtitle: x.subtitle, words: wordsIn(x.blocks) }));
-    const list = c ? b.chapters.map((x) => (x === c ? metas[0] : x)) : [...b.chapters, ...metas];
+    const list = c ? b.chapters.map((x) => (x === c ? metas[0] : x)) : [...b.chapters];
+    if (!c) list.splice(sel ? +sel.value : list.length, 0, ...metas);
     const flags = c ? (b.flags || []).flatMap((f) => (f.ch === c.id ? moveFlags([f], items[0].blocks) : [f])) : b.flags || [];
     if (!(await tryTo(() => store.saveBook({ ...b, chapters: list, flags, changed: Date.now() }, texts)))) return;
     b.chapters = list; b.flags = flags; b.changed = Date.now();
@@ -355,7 +442,10 @@ function checkSheet(b, c, blocks, m) {
     const title = h('input', { type: 'text', value: got.title || c?.title || '', maxlength: '200' });
     const sub = h('input', { type: 'text', value: got.title ? got.subtitle : c?.subtitle || '', maxlength: '200' });
     const cut = h('input', { type: 'checkbox', checked: true });
-    const holder = h('div');
+    const sel = where(got.title), holder = h('div');
+    let chosen = false;
+    sel?.addEventListener('change', () => { chosen = true; });
+    title.addEventListener('input', () => { if (sel && !chosen) sel.value = String(placeFor(title.value, b.chapters)); });
     const body = () => (got.title && cut.checked ? got.blocks : blocks);
     const show = () => holder.replaceChildren(peek(body()));
     cut.onchange = () => { if (!cut.checked) { title.value = c?.title || ''; sub.value = c?.subtitle || ''; } else { title.value = got.title; sub.value = got.subtitle; } show(); };
@@ -364,14 +454,15 @@ function checkSheet(b, c, blocks, m) {
       h('label', { class: 'field' }, h('span', {}, 'Title'), title),
       h('label', { class: 'field' }, h('span', {}, 'Second line, if there is one'), sub),
       got.title && h('label', { class: 'row' }, 'Take the title from the top of the text', cut),
+      whereField(sel),
       h('p', { class: 'note' }, `${words(wordsIn(blocks))}. This is how it starts:`), holder,
-      h('button', { class: 'btn', onclick: () => save([{ id: c?.id || uid(), title: title.value.trim(), subtitle: sub.value.trim(), blocks: body() }]) }, c ? 'Replace chapter' : 'Add chapter'),
+      h('button', { class: 'btn', onclick: () => save([{ id: c?.id || uid(), title: title.value.trim(), subtitle: sub.value.trim(), blocks: body() }], sel) }, c ? 'Replace chapter' : 'Add chapter'),
       parts.length > 1 && h('button', { class: 'btn soft', onclick: several }, `Split into ${parts.length} chapters`),
     ], 'Back', back);
   };
   const several = () => {
-    const items = parts.map((p) => ({ id: uid(), on: true, ...p }));
-    const add = h('button', { class: 'btn', onclick: () => save(items.filter((x) => x.on)) });
+    const items = parts.map((p) => ({ id: uid(), on: true, ...p })), sel = where(parts[0].title);
+    const add = h('button', { class: 'btn', onclick: () => save(items.filter((x) => x.on), sel) });
     const count = () => { const n = items.filter((x) => x.on).length; add.disabled = !n; add.textContent = n === 1 ? 'Add 1 chapter' : `Add ${n} chapters`; };
     count();
     openSheet('tall', `${parts.length} chapters found`, [...notes,
@@ -379,7 +470,7 @@ function checkSheet(b, c, blocks, m) {
       h('ul', { class: 'list picks' }, items.map((x) => h('li', {}, h('label', {},
         h('input', { type: 'checkbox', checked: true, onchange: (e) => { x.on = e.target.checked; count(); } }),
         h('span', {}, h('b', {}, x.title || 'Untitled'), h('small', {}, [x.subtitle, words(wordsIn(x.blocks))].filter(Boolean).join(', '))))))),
-      add, h('button', { class: 'btn soft', onclick: single }, 'Keep it as one chapter'),
+      whereField(sel, true), add, h('button', { class: 'btn soft', onclick: single }, 'Keep it as one chapter'),
     ], 'Back', back);
   };
   if (parts.length > 1) several(); else single();

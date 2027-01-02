@@ -182,6 +182,17 @@ textarea{min-height:110px;resize:vertical;display:block}
 .coverrow>div{flex:1}
 .paste{min-height:120px;border:1.5px dashed var(--mute);border-radius:10px;padding:14px;margin:12px 0 4px;-webkit-user-select:text;user-select:text;caret-color:transparent;background:var(--bg)}
 .paste:empty::before{content:"Or press and hold here, then choose Paste";color:var(--mute)}
+.chapters{position:relative}
+.chapters .go{display:flex;align-items:center;gap:10px}
+.chapters .go>span{flex:1;min-width:0}
+.chapters .go svg{width:18px;height:18px;flex:none;color:var(--mute)}
+.chapters li{background:var(--raise)}
+.grip{width:44px;align-self:stretch;min-height:52px;margin-left:-10px;display:grid;place-items:center;flex:none;color:var(--mute);touch-action:none;cursor:grab}
+.moving{-webkit-user-select:none;user-select:none}
+.moving li{transition:transform .18s}
+.moving .held{transition:none;position:relative;z-index:1;border-radius:10px;border-color:transparent;box-shadow:0 6px 20px rgb(0 0 0/.35)}
+.sort{margin-bottom:10px}
+#sheet .row+.field{margin-top:14px}
 .picks li{gap:12px}
 .picks label{display:flex;align-items:center;gap:14px;width:100%;min-height:54px;padding:8px 0;cursor:pointer}
 .picks label>span{flex:1;min-width:0}

@@ -6,6 +6,7 @@ A calm, full-screen reader for your own book. Add it to your iPhone Home Screen 
 - A full-page bookcase, chapter titles, themes, fonts and saved looks.
 - Book view: drop caps, small capitals and scene-break ornaments, like a paperback.
 - Press and hold a word to mark it, add a note, and work through the list later.
+- Drag chapters into order, or sort them by number. Replace a chapter’s text without losing its place.
 - Works with no signal. Books are stored only on the device and are never uploaded, so make a backup from Settings.
 
 ## Files

@@ -148,3 +148,47 @@ export function moveFlags(flags, blocks) {
     return best ? { ...f, ...best, lost: false } : { ...f, lost: true };
   });
 }
+
+const UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const ROMAN = { i: 1, v: 5, x: 10, l: 50, c: 100 };
+/**
+ * The number in a chapter's title: "Chapter Twenty-One", "Chapter 4: Rain",
+ * "Chapter IX" or "7. The Door". A prologue comes before them all and an
+ * epilogue after. Null when the title doesn't say.
+ */
+export function chapterNumber(title) {
+  const s = (title || '').trim().toLowerCase();
+  if (/^(prologue|foreword|preface)\b/.test(s)) return 0;
+  if (/^(epilogue|afterword|acknowledge?ments)\b/.test(s)) return 1000;
+  let m = /^(?:chapter|ch\.?)\s+(\d{1,3})\b/.exec(s) || /^(\d{1,3})(?:$|\s*[.:)\-–—])/.exec(s);
+  if (m) return +m[1];
+  m = /^chapter\s+([a-z]+)(?:[\s-]+([a-z]+))?/.exec(s);
+  if (!m) return null;
+  const ten = TENS.indexOf(m[1]), unit = UNITS.indexOf(m[1]), next = UNITS.indexOf(m[2] || '');
+  if (ten > 1) return ten * 10 + (next > 0 && next < 10 ? next : 0);
+  if (unit >= 0) return unit;
+  if (!/^[ivxlc]+$/.test(m[1])) return null;
+  return [...m[1]].reduce((n, c, i, all) => n + (ROMAN[c] < (ROMAN[all[i + 1]] || 0) ? -ROMAN[c] : ROMAN[c]), 0);
+}
+
+/** Where a chapter belongs among the others, going by number. The end when it isn't clear. */
+export function placeFor(title, chapters) {
+  const n = chapterNumber(title);
+  if (n === null) return chapters.length;
+  const later = chapters.findIndex((c) => { const x = chapterNumber(c.title); return x !== null && x > n; });
+  return later < 0 ? chapters.length : later;
+}
+
+/** The chapters in number order, or null if they already are, or if the numbers can't be relied on. */
+export function inNumberOrder(chapters) {
+  const nums = chapters.map((c) => chapterNumber(c.title));
+  const known = nums.filter((n) => n !== null && n > 0 && n < 1000);
+  // Repeated numbers usually mean a book in parts, where each part starts again at one.
+  if (known.length < 2 || new Set(known).size < known.length) return null;
+  // A chapter with no number stays after the one it follows now.
+  let last = -1;
+  const keyed = chapters.map((c, i) => { if (nums[i] !== null) last = nums[i]; return { c, k: last, i }; });
+  const sorted = [...keyed].sort((a, b) => a.k - b.k || a.i - b.i).map((x) => x.c);
+  return sorted.every((c, i) => c === chapters[i]) ? null : sorted;
+}
